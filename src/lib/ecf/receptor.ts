@@ -191,10 +191,7 @@ interface DocumentoXmlParseado {
   rutas: Map<string, string[]>;
 }
 
-function nombreLocalEtiqueta(nombre: string): string {
-  const separador = nombre.indexOf(":");
-  return separador === -1 ? nombre : nombre.slice(separador + 1);
-}
+const RE_XMLNS_DEFAULT_NO_VACIO = /\sxmlns="[^"]+"/;
 
 function agregarValorRuta(rutas: Map<string, string[]>, ruta: string, valor: string): void {
   const existentes = rutas.get(ruta);
@@ -207,7 +204,7 @@ function procesarEtiquetaCanonica(
   pila: string[],
   nodos: Array<{ tieneHijos: boolean; texto: string }>,
   rutas: Map<string, string[]>,
-): string | null {
+): { ok: true; raiz: string | null } | { ok: false } {
   if (interior.startsWith("/")) {
     const nodo = nodos.pop();
     const ruta = pila.join("/");
@@ -215,15 +212,17 @@ function procesarEtiquetaCanonica(
     if (nodo && !nodo.tieneHijos) {
       agregarValorRuta(rutas, ruta, decodificarEntidadesXml(nodo.texto).trim());
     }
-    return null;
+    return { ok: true, raiz: null };
   }
   const nombre = interior.split(/\s/, 1)[0] ?? "";
-  const local = nombreLocalEtiqueta(nombre);
+  if (nombre === "" || nombre.includes(":") || RE_XMLNS_DEFAULT_NO_VACIO.test(interior)) {
+    return { ok: false };
+  }
   const padre = nodos.at(-1);
   if (padre) padre.tieneHijos = true;
-  pila.push(local);
+  pila.push(nombre);
   nodos.push({ tieneHijos: false, texto: "" });
-  return pila.length === 1 ? local : null;
+  return { ok: true, raiz: pila.length === 1 ? nombre : null };
 }
 
 function canonicalizarSinFirmaSeguro(xml: string): string | null {
@@ -256,9 +255,10 @@ function parsearXmlCanonico(xml: string): DocumentoXmlParseado | null {
     anexarTextoNodoActual(nodos, canonico.slice(posicion, inicio));
     const fin = canonico.indexOf(">", inicio + 1);
     if (fin === -1) return null;
-    const raizDetectada = procesarEtiquetaCanonica(canonico.slice(inicio + 1, fin), pila, nodos, rutas);
-    if (raizDetectada !== null && raiz !== null) return null;
-    if (raizDetectada !== null) raiz = raizDetectada;
+    const paso = procesarEtiquetaCanonica(canonico.slice(inicio + 1, fin), pila, nodos, rutas);
+    if (!paso.ok) return null;
+    if (paso.raiz !== null && raiz !== null) return null;
+    if (paso.raiz !== null) raiz = paso.raiz;
     posicion = fin + 1;
   }
 

@@ -460,6 +460,39 @@ describe("POST recepcion/api/ecf", () => {
       contexto(RNC_OXYMAT),
     );
     expect(await resp3.text()).toContain("<CodigoMotivoNoRecibido>1</CodigoMotivoNoRecibido>");
+
+    // 4) Prefijo namespace ajeno (<x:RNCComprador>) o xmlns por defecto ajeno rechazados (motivo 1 / 400)
+    const prefijoAjeno = generarXmlEcf(documentoE31(RNC_OXYMAT, "E310000000109")).replace(
+      `<RNCComprador>${RNC_OXYMAT}</RNCComprador>`,
+      `<x:RNCComprador xmlns:x="http://evil.example/ns">${RNC_OXYMAT}</x:RNCComprador>`,
+    );
+    const resp4 = await postRecepcionEcf(
+      solicitudXml(firmarDocumento(prefijoAjeno), RNC_OXYMAT, token),
+      contexto(RNC_OXYMAT),
+    );
+    expect(resp4.status).toBe(400);
+
+    const xmlnsDefaultAjeno = generarXmlEcf(documentoE31(RNC_OXYMAT, "E310000000110")).replace(
+      "<Comprador>",
+      `<Comprador xmlns="http://evil.example/ns">`,
+    );
+    const resp5 = await postRecepcionEcf(
+      solicitudXml(firmarDocumento(xmlnsDefaultAjeno), RNC_OXYMAT, token),
+      contexto(RNC_OXYMAT),
+    );
+    expect(resp5.status).toBe(400);
+
+    // 5) Raíz .NET estándar con xmlns:xsi y xmlns:xsd (sin prefijo en elementos fiscales) sí se acepta
+    const raizDotNet = generarXmlEcf(documentoE31(RNC_OXYMAT, "E310000000111")).replace(
+      "<ECF>",
+      `<ECF xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">`,
+    );
+    const resp6 = await postRecepcionEcf(
+      solicitudXml(firmarDocumento(raizDotNet), RNC_OXYMAT, token),
+      contexto(RNC_OXYMAT),
+    );
+    expect(resp6.status).toBe(200);
+    expect(await resp6.text()).toContain("<Estado>0</Estado>");
   });
 
   it("no recibe un exento si TotalITBIS aparece con contenido no numérico o vacío", async () => {
