@@ -402,7 +402,11 @@ describe("POST recepcion/api/ecf", () => {
 
   it("no recibe un exento si TotalITBIS aparece con contenido no numérico o vacío", async () => {
     const token = await tokenPara(RNC_OXYMAT);
-    for (const etiquetaInvalida of ["<TotalITBIS>abc</TotalITBIS>", "<TotalITBIS/>"]) {
+    for (const etiquetaInvalida of [
+      "<TotalITBIS>abc</TotalITBIS>",
+      "<TotalITBIS>123abc</TotalITBIS>",
+      "<TotalITBIS/>",
+    ]) {
       const xmlBase = generarXmlEcf(documentoE31Exento(RNC_OXYMAT, "E310000000103"));
       const xmlInvalido = xmlBase.replace(
         "<MontoTotal>100.00</MontoTotal>",

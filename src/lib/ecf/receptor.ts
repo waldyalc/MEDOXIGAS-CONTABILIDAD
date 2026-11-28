@@ -200,6 +200,7 @@ function extraerTextoEtiqueta(xml: string, nombre: string): string | null {
   const autocerrada = new RegExp(`<(?:[A-Za-z_][\\w.-]*:)?${etiqueta}(?:\\s[^>]*)?/>`);
   return autocerrada.test(xml) ? "" : null;
 }
+
 function raizXmlEs(xml: string, nombre: string): boolean {
   const etiqueta = escaparRegex(nombre);
   let inicio = xml.replace(/^\uFEFF/, "").trimStart();
@@ -225,7 +226,9 @@ function xmlBienFormado(xml: string): boolean {
 function numeroEtiqueta(xml: string, nombre: string): number {
   const texto = extraerTextoEtiqueta(xml, nombre);
   if (texto === null || texto === "") return Number.NaN;
-  return Number.parseFloat(texto);
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(texto)) return Number.NaN;
+  const numero = Number(texto);
+  return Number.isFinite(numero) ? numero : Number.NaN;
 }
 
 function analizarEcf(xml: string): DatosEcfXml {
