@@ -7,8 +7,8 @@
 
 ## Estado del repo y entornos (28-11-2026)
 
-- **Producción Vercel (`main` @ `89d34b9` → listo para auditoría pre-`main` y promoción):** `https://ferreteria.medoxigas.com` (y `https://medoxigas-contabilidad.vercel.app`). Env vars actuales en Vercel: `ECF_ENCRYPTION_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Token en `/root/.vercel.env` (`chmod 600`, fuera del repo).
-- **Preview único del VPS (`feat/pos-alegra-exacto`, `4d8bf9b` + este cierre):** `https://medoxigas-agentes.tail25e53a.ts.net` (`medoxigas-preview.service`, puerto `3010`).
+- **Producción Vercel (`main` promovido desde `feat/pos-alegra-exacto` tras auditoría `[accepted]` en [docs/revisiones/20261128-ecf-pasos-2-7.md](docs/revisiones/20261128-ecf-pasos-2-7.md)):** `https://ferreteria.medoxigas.com` (y `https://medoxigas-contabilidad.vercel.app`). Env vars actuales en Vercel: `ECF_ENCRYPTION_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Token en `/root/.vercel.env` (`chmod 600`, fuera del repo).
+- **Preview único del VPS (`feat/pos-alegra-exacto`):** `https://medoxigas-agentes.tail25e53a.ts.net` (`medoxigas-preview.service`, puerto `3010`, `active`, `HTTP 200`).
 - **Base de datos Supabase producción (`ljfdhrnvlsfaweuvnqxz`):**
   - Migración `supabase/migrations/20261127131500_ecf_config_rpc_certificado.sql` aplicada (`64/64` pgTAP en `ecf_dgii_test.sql`). Sin migraciones nuevas desde Paso 1.
   - Certificado `.p12` real de **OXYMAT, SRL (`131488791`)** cifrado en `ecf_config` (Viafirma, vigente hasta `23 abr 2027`).
@@ -24,11 +24,11 @@
    - **Track 1C (`4d8bf9b`):** `export const maxDuration = 60;` en los 3 runners de pruebas, guía operativa [docs/investigaciones/dgii-pasos-7-15.md](docs/investigaciones/dgii-pasos-7-15.md) y actualización de [docs/bitacora-ecf-dgii.md](docs/bitacora-ecf-dgii.md).
    - Worktrees de Paso 5 y Ola 1 podados (`t3/ecf-ri-pdf-paso5`, `t3/ecf-pkcs12-node-forge`, `t3/harden-ecf-xmldsig-receptor`, `t3/dgii-certificacion-pasos-7-15`). *(Quedan 3 worktrees ajenos previos: `t3/contacto-dedup-y-cierre`, `fix/sidebar-menu-limpieza`, `t3/fix-pos-devoluciones-schema-refresh`.)*
 
-## Bloque activo: Paso 6 DGII (Validación RI) + Promoción a `main` / Producción
+## Bloque activo: Paso 6 DGII (Validación RI) → Pasos 7–15 en Producción
 
 - **En espera de la DGII:** **Paso 6 — Validación Representación Impresa** (revisión manual de los 11 PDFs/QR por la DGII).
-- **Siguiente inmediato (en curso):**
-  1. Correr **Auditoría pre-`main` (Gemini 4 Neon High)** sobre `origin/main...feat/pos-alegra-exacto` y guardar informe en `docs/revisiones/20261128-ecf-pasos-2-7.md`.
-  2. Promover `feat/pos-alegra-exacto` → `main` (Vercel despliega `https://ferreteria.medoxigas.com`).
-  3. **Antes de iniciar Paso 8 el lunes:** cargar en Vercel Production el par del certificado receptor de OXYMAT (`ECF_CERT_PEM_131488791` + `ECF_KEY_PEM_131488791`, o `ECF_P12_BASE64_131488791` + `ECF_P12_PASS_131488791`) y correr el checklist `curl` de [docs/investigaciones/dgii-pasos-7-15.md](docs/investigaciones/dgii-pasos-7-15.md).
-- **Después de cerrar OXYMAT 100 % (Pasos 7–15 + corte Alegra `último_eNCF + 1`):** repetir el flujo limpio para **MEDOXIGAS ALC, SRL (`130893489`)**.
+- **Promoción a `main` completada (`28-11-2026`):** Auditoría pre-`main` `[accepted]` en [docs/revisiones/20261128-ecf-pasos-2-7.md](docs/revisiones/20261128-ecf-pasos-2-7.md), `feat/pos-alegra-exacto` integrada a `main` y desplegada en Vercel (`https://ferreteria.medoxigas.com`).
+- **Siguiente acción antes de pulsar Paso 8 (cuando DGII apruebe Paso 6):**
+  1. Cargar en Vercel Production el certificado receptor de OXYMAT (`ECF_CERT_PEM_131488791` + `ECF_KEY_PEM_131488791`, o `ECF_P12_BASE64_131488791` + `ECF_P12_PASS_131488791`) y ejecutar el checklist `curl` en vivo de [docs/investigaciones/dgii-pasos-7-15.md](docs/investigaciones/dgii-pasos-7-15.md).
+  2. Ejecutar Pasos 7–15 de OXYMAT y corte desde Alegra (`último_eNCF + 1`).
+- **Después de cerrar OXYMAT 100 %:** repetir el flujo limpio para **MEDOXIGAS ALC, SRL (`130893489`)**.

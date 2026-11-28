@@ -301,7 +301,7 @@ empresa_principal: "MEDOXIGAS ALC, SRL (RNC 130893489)"
 
 - [x] **Migración `node-forge` + hardening receptor integrados (`46e8edf`, `9a51dc2`, `4d8bf9b`):** `src/lib/ecf/pkcs12.ts` libre de `openssl`, receptor endurecido y verificado (`[accepted]`).
 - [ ] **Configurar certificado receptor en Vercel Production (`ECF_CERT_PEM_131488791` + `ECF_KEY_PEM_131488791` o `ECF_P12_BASE64_131488791` + `ECF_P12_PASS_131488791`)** y validar con `curl` antes de pulsar Paso 8.
-- [ ] **Auditoría pre-`main` (Gemini 4 Neon High)** en `docs/revisiones/` antes de pedir merge a `main`.
+- [x] **Auditoría pre-`main` (Gemini 4 Neon High)** aprobada (`[accepted]`, 0 bloqueantes) en `docs/revisiones/20261128-ecf-pasos-2-7.md` y promovida a `main`.
 - [ ] **Repetición limpia para MEDOXIGAS ALC, SRL (`130893489`)** — solo después de cerrar OXYMAT 100 % en verde.
 
 ---
