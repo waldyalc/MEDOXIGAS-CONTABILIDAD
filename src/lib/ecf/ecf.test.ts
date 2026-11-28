@@ -11,7 +11,7 @@ import {
   verificarFirmaXmlDsig,
 } from "./firma";
 import { ejecutarSetPruebasSimulacion } from "./pruebas-simulacion";
-import type { DocumentoEcfInput, LineaEcfInput, TipoEcf } from "./tipos";
+import type { DocumentoEcfInput, LineaEcfInput, ParCertificadoEcf, TipoEcf } from "./tipos";
 import { TIPOS_ECF } from "./tipos";
 import { validarXmlContraEsquemaDgii } from "./validador-xsd";
 import {
@@ -30,7 +30,7 @@ import {
   TOLERANCIA_LINEA_DGII,
   validarDocumentoEcf,
 } from "./xml";
-import { createVerify, X509Certificate } from "node:crypto";
+import { createHash, createSign, createVerify, X509Certificate } from "node:crypto";
 
 function lineaBase(cambios: Partial<LineaEcfInput> = {}): LineaEcfInput {
   return {
@@ -123,6 +123,100 @@ function documentoGubernamentalE45(): DocumentoEcfInput {
 
 function conDeclaracionXmlRealDgii(xml: string): string {
   return xml.replace('<?xml version="1.0" encoding="utf-8"?>', '<?xml version="1.0" encoding="UTF-8"?>\n');
+}
+
+const XMLDSIG_NS_PRUEBA = "http://www.w3.org/2000/09/xmldsig#";
+const C14N_INCLUSIVO_PRUEBA = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315";
+const C14N_EXCLUSIVO_PRUEBA = "http://www.w3.org/2001/10/xml-exc-c14n#";
+const ENVELOPED_PRUEBA = "http://www.w3.org/2000/09/xmldsig#enveloped-signature";
+
+interface OpcionesFirmaDotNetPrueba {
+  algoritmoDigest?: "sha1" | "sha256";
+  algoritmoFirma?: "RSA-SHA1" | "RSA-SHA256";
+  c14nExclusivo?: boolean;
+  heredarNamespacesRaiz?: boolean;
+  indentarSignedInfo?: boolean;
+  firmarSignedInfoExacto?: boolean;
+}
+
+function certificadoBase64Prueba(pem: string): string {
+  return pem
+    .replace(/-----BEGIN CERTIFICATE-----/g, "")
+    .replace(/-----END CERTIFICATE-----/g, "")
+    .replace(/\s/g, "");
+}
+
+function documentoCanonicoCompactoPrueba(xml: string): string {
+  return xml.replace(/^\uFEFF/, "").replace(/^<\?xml[\s\S]*?\?>\s*/, "");
+}
+
+function insertarAntesDeCierreRaizPrueba(xml: string, bloque: string): string {
+  const indice = xml.lastIndexOf("</");
+  if (indice === -1) throw new Error("El XML de prueba no tiene cierre raíz");
+  return `${xml.slice(0, indice)}${bloque}${xml.slice(indice)}`;
+}
+
+function uriAlgoritmoDigestPrueba(algoritmo: "sha1" | "sha256"): string {
+  return algoritmo === "sha1" ? "http://www.w3.org/2000/09/xmldsig#sha1" : "http://www.w3.org/2001/04/xmlenc#sha256";
+}
+
+function uriAlgoritmoFirmaPrueba(algoritmo: "RSA-SHA1" | "RSA-SHA256"): string {
+  return algoritmo === "RSA-SHA1"
+    ? "http://www.w3.org/2000/09/xmldsig#rsa-sha1"
+    : "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256";
+}
+
+function construirSignedInfoDotNetPrueba(digestValue: string, opciones: OpcionesFirmaDotNetPrueba) {
+  const algoritmoDigest = opciones.algoritmoDigest ?? "sha256";
+  const algoritmoFirma = opciones.algoritmoFirma ?? "RSA-SHA256";
+  const c14n = opciones.c14nExclusivo ? C14N_EXCLUSIVO_PRUEBA : C14N_INCLUSIVO_PRUEBA;
+  const hijos = [
+    `<ds:CanonicalizationMethod Algorithm="${c14n}"></ds:CanonicalizationMethod>`,
+    `<ds:SignatureMethod Algorithm="${uriAlgoritmoFirmaPrueba(algoritmoFirma)}"></ds:SignatureMethod>`,
+    `<ds:Reference URI=""><ds:Transforms><ds:Transform Algorithm="${ENVELOPED_PRUEBA}"></ds:Transform></ds:Transforms>` +
+      `<ds:DigestMethod Algorithm="${uriAlgoritmoDigestPrueba(algoritmoDigest)}"></ds:DigestMethod>` +
+      `<ds:DigestValue>${digestValue}</ds:DigestValue></ds:Reference>`,
+  ];
+  const aperturaSignedInfo = '<ds:SignedInfo Id="signed-info">';
+  const compacto = `${aperturaSignedInfo}${hijos.join("")}</ds:SignedInfo>`;
+  const serializado = opciones.indentarSignedInfo
+    ? `${aperturaSignedInfo}\n  ${hijos.join("\n  ")}\n</ds:SignedInfo>`
+    : compacto;
+  let namespacesRaiz = "";
+  if (!opciones.c14nExclusivo && opciones.heredarNamespacesRaiz) {
+    namespacesRaiz =
+      ' xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"';
+  }
+  const inyectarNamespaces = (xml: string) =>
+    xml.replace(
+      aperturaSignedInfo,
+      `<ds:SignedInfo xmlns:ds="${XMLDSIG_NS_PRUEBA}"${namespacesRaiz} Id="signed-info">`,
+    );
+  return {
+    serializado,
+    canonicoCompacto: inyectarNamespaces(compacto),
+    canonicoExacto: inyectarNamespaces(serializado),
+    algoritmoFirma,
+  };
+}
+
+function firmarXmlEstiloDotNet(xml: string, par: ParCertificadoEcf, opciones: OpcionesFirmaDotNetPrueba = {}): string {
+  const algoritmoDigest = opciones.algoritmoDigest ?? "sha256";
+  const canonicoDocumento = documentoCanonicoCompactoPrueba(xml);
+  const digestValue = createHash(algoritmoDigest).update(canonicoDocumento, "utf8").digest("base64");
+  const signedInfo = construirSignedInfoDotNetPrueba(digestValue, opciones);
+  const bytesFirmados = opciones.firmarSignedInfoExacto ? signedInfo.canonicoExacto : signedInfo.canonicoCompacto;
+  const firmante = createSign(signedInfo.algoritmoFirma);
+  firmante.update(bytesFirmados, "utf8");
+  firmante.end();
+  const signatureValue = firmante.sign(par.clavePrivadaPem, "base64");
+  const certificado = certificadoBase64Prueba(par.certificadoPem);
+  const bloqueFirma =
+    `<ds:Signature xmlns:ds="${XMLDSIG_NS_PRUEBA}">\n  ${signedInfo.serializado}\n  ` +
+    `<ds:SignatureValue Id="signature-value">${signatureValue}</ds:SignatureValue>\n  ` +
+    `<ds:KeyInfo><ds:X509Data><ds:X509Certificate>${certificado}</ds:X509Certificate></ds:X509Data></ds:KeyInfo>\n` +
+    "</ds:Signature>";
+  return insertarAntesDeCierreRaizPrueba(xml, bloqueFirma);
 }
 
 function erroresDe(doc: DocumentoEcfInput): string[] {
@@ -541,6 +635,53 @@ describe("certificados, firma XMLDSig y cifrado", () => {
     expect(verificador.verify(certificado.publicKey, firma.signatureValue, "base64")).toBe(true);
   });
 
+  it("verifica una firma externa estilo .NET con prefijo ds, Id, indentación y RSA-SHA256", () => {
+    const par = generarCertificadoPruebaAutocontenido("131999999", "EMPRESA DE PRUEBA SRL");
+    const firmado = firmarXmlEstiloDotNet(generarXmlEcf(documentoBase()), par, { indentarSignedInfo: true });
+
+    expect(firmado).toContain(`<ds:Signature xmlns:ds="${XMLDSIG_NS_PRUEBA}">`);
+    expect(firmado).toContain('<ds:SignatureValue Id="signature-value">');
+    expect(firmado).toContain('<ds:SignedInfo Id="signed-info">\n  <ds:CanonicalizationMethod');
+    expect(verificarFirmaXmlDsig(firmado).valida).toBe(true);
+    const alterado = firmado.replace("<MontoTotal>118.00</MontoTotal>", "<MontoTotal>119.00</MontoTotal>");
+    expect(verificarFirmaXmlDsig(alterado).valida).toBe(false);
+  });
+
+  it("verifica una firma externa RSA-SHA1 con Digest SHA1 y SignedInfo indentado exacto", () => {
+    const par = generarCertificadoPruebaAutocontenido("131999999", "EMPRESA DE PRUEBA SRL");
+    const firmado = firmarXmlEstiloDotNet(generarXmlEcf(documentoBase()), par, {
+      algoritmoDigest: "sha1",
+      algoritmoFirma: "RSA-SHA1",
+      indentarSignedInfo: true,
+      firmarSignedInfoExacto: true,
+    });
+
+    expect(firmado).toContain("#rsa-sha1");
+    expect(firmado).toContain("#sha1");
+    expect(verificarFirmaXmlDsig(firmado).valida).toBe(true);
+  });
+
+  it("verifica C14N inclusivo heredando namespaces xsd/xsi de la raíz como .NET", () => {
+    const par = generarCertificadoPruebaAutocontenido("131999999", "EMPRESA DE PRUEBA SRL");
+    const xml =
+      '<?xml version="1.0" encoding="utf-8"?><Postulacion xmlns:xsd="http://www.w3.org/2001/XMLSchema" ' +
+      'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><Id>124437</Id></Postulacion>';
+    const firmado = firmarXmlEstiloDotNet(xml, par, { heredarNamespacesRaiz: true });
+
+    expect(verificarFirmaXmlDsig(firmado).valida).toBe(true);
+  });
+
+  it("verifica C14N exclusivo sin heredar namespaces prefijados de la raíz", () => {
+    const par = generarCertificadoPruebaAutocontenido("131999999", "EMPRESA DE PRUEBA SRL");
+    const xml =
+      '<?xml version="1.0" encoding="utf-8"?><Postulacion xmlns:xsd="http://www.w3.org/2001/XMLSchema" ' +
+      'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><Id>124437</Id></Postulacion>';
+    const firmado = firmarXmlEstiloDotNet(xml, par, { c14nExclusivo: true, heredarNamespacesRaiz: true });
+
+    expect(firmado).toContain(C14N_EXCLUSIVO_PRUEBA);
+    expect(verificarFirmaXmlDsig(firmado).valida).toBe(true);
+  });
+
   it("detecta cualquier alteración del contenido después de firmar", () => {
     const par = generarCertificadoPruebaAutocontenido("131999999", "EMPRESA DE PRUEBA SRL");
     const firma = firmarXmlDsig(generarXmlEcf(documentoBase()), par.clavePrivadaPem, par.certificadoPem);
@@ -856,5 +997,82 @@ describe("campos avanzados XSD nivel 2", () => {
     expect(formatearPrecioDgii(10.23)).toBe("10.23");
     expect(TOLERANCIA_LINEA_DGII).toBe(1);
     expect(calcularToleranciaGlobalDgii(5)).toBe(5);
+  });
+});
+
+describe("candados de seguridad XMLDSig (hallazgos Verifier Track 1B)", () => {
+  it("rechaza bypass con DigestValue suelto antes de SignedInfo cuando el documento fue alterado", () => {
+    const par = generarCertificadoPruebaAutocontenido("131488791", "OXYMAT SRL");
+    const firmado = firmarXmlDsig(generarXmlEcf(documentoBase()), par.clavePrivadaPem, par.certificadoPem);
+    const alterado = firmado.xmlFirmado.replace("<MontoTotal>118.00</MontoTotal>", "<MontoTotal>999.00</MontoTotal>");
+    const digestFalso = firmarXmlDsig(
+      generarXmlEcf(documentoBase()).replace("<MontoTotal>118.00</MontoTotal>", "<MontoTotal>999.00</MontoTotal>"),
+      par.clavePrivadaPem,
+      par.certificadoPem,
+    ).digestValue;
+    const conDigestSuelto = alterado.replace("<SignedInfo", `<DigestValue>${digestFalso}</DigestValue><SignedInfo`);
+
+    const resultado = verificarFirmaXmlDsig(conDigestSuelto);
+    expect(resultado.valida).toBe(false);
+    expect(resultado.motivo).toContain("DigestValue");
+  });
+
+  it("rechaza un certificado vencido o no vigente al momento de verificar la firma", () => {
+    const par = generarCertificadoPruebaAutocontenido("131488791", "OXYMAT SRL");
+    const firmado = firmarXmlDsig(generarXmlEcf(documentoBase()), par.clavePrivadaPem, par.certificadoPem);
+
+    const futuroVencido = verificarFirmaXmlDsig(firmado.xmlFirmado, new Date("2099-01-01T00:00:00Z"));
+    expect(futuroVencido.valida).toBe(false);
+    expect(futuroVencido.motivo).toContain("vencido");
+
+    const pasadoNoVigente = verificarFirmaXmlDsig(firmado.xmlFirmado, new Date("2020-01-01T00:00:00Z"));
+    expect(pasadoNoVigente.valida).toBe(false);
+    expect(pasadoNoVigente.motivo).toContain("vencido");
+  });
+
+  it("rechaza URIs de algoritmos XMLDSig fuera de la allowlist exacta", () => {
+    const par = generarCertificadoPruebaAutocontenido("131488791", "OXYMAT SRL");
+    const firmado = firmarXmlDsig(generarXmlEcf(documentoBase()), par.clavePrivadaPem, par.certificadoPem);
+
+    const digestDesconocido = firmado.xmlFirmado.replace(
+      "http://www.w3.org/2001/04/xmlenc#sha256",
+      "http://evil.example/custom#sha1",
+    );
+    expect(verificarFirmaXmlDsig(digestDesconocido).valida).toBe(false);
+
+    const firmaDesconocida = firmado.xmlFirmado.replace(
+      "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256",
+      "http://evil.example/custom#rsa-sha1",
+    );
+    expect(verificarFirmaXmlDsig(firmaDesconocida).valida).toBe(false);
+
+    const c14nDesconocida = firmado.xmlFirmado.replace(
+      "http://www.w3.org/TR/2001/REC-xml-c14n-20010315",
+      "http://evil.example/xml-exc-c14n#",
+    );
+    expect(verificarFirmaXmlDsig(c14nDesconocida).valida).toBe(false);
+
+    const casosAllowlist: Array<[string, string]> = [
+      ["http://www.w3.org/TR/2001/REC-xml-c14n-20010315", "Algoritmo de canonicalización XMLDSig no soportado"],
+      ["http://www.w3.org/2001/04/xmldsig-more#rsa-sha256", "Algoritmo de firma XMLDSig no soportado"],
+      ["http://www.w3.org/2000/09/xmldsig#enveloped-signature", "Las transformaciones XMLDSig no son válidas"],
+      ["http://www.w3.org/2001/04/xmlenc#sha256", "Algoritmo de digest XMLDSig no soportado"],
+    ];
+    for (const [uri, motivoEsperado] of casosAllowlist) {
+      const conEspacios = firmado.xmlFirmado.replace(`Algorithm="${uri}"`, `Algorithm=" ${uri} "`);
+      const resultado = verificarFirmaXmlDsig(conEspacios);
+      expect(resultado.valida).toBe(false);
+      expect(resultado.motivo).toContain(motivoEsperado);
+    }
+  });
+
+  it("rechaza una etiqueta Signature anidada dentro de la firma principal", () => {
+    const par = generarCertificadoPruebaAutocontenido("131488791", "OXYMAT SRL");
+    const firmado = firmarXmlDsig(generarXmlEcf(documentoBase()), par.clavePrivadaPem, par.certificadoPem);
+    const conFirmaAnidada = firmado.xmlFirmado.replace("</Signature>", "<Signature/></Signature>");
+
+    const resultado = verificarFirmaXmlDsig(conFirmaAnidada);
+    expect(resultado.valida).toBe(false);
+    expect(resultado.motivo).toContain("múltiples firmas");
   });
 });
