@@ -126,7 +126,7 @@ empresa_principal: "MEDOXIGAS ALC, SRL (RNC 130893489)"
 - **Síntoma:** Al intentar firmar `202611275421801.xml` desde `https://ferreteria.medoxigas.com`, el servidor devolvía error al descifrar/leer el `.p12` aun estando guardado correctamente en `ecf_config`.
 - **Causa raíz:** `src/lib/ecf/pkcs12.ts` ejecutaba el binario del sistema `openssl`, el cual **no viene instalado en el runtime Serverless de Vercel** (en el VPS sí existe OpenSSL 3.5.5).
 - **Solución temporal:** Ejecutar la firma y los runners de certificación desde el preview único del VPS (`https://medoxigas-agentes.tail25e53a.ts.net`), que comparte la misma base de datos Supabase y sí cuenta con OpenSSL.
-- **Estado actualizado (28-11-2026, pre-Paso 7):** la solución definitiva es la migración de `src/lib/ecf/pkcs12.ts` a `node-forge` (+ `@types/node-forge`), eliminando la dependencia del binario `openssl` en Vercel Serverless. Esta migración forma parte del hardening pre-Paso 7 y debe verificarse integrada antes de producción; en paralelo el receptor admite credenciales por RNC en formato `ECF_CERT_PEM_<rnc>` + `ECF_KEY_PEM_<rnc>` o `ECF_P12_BASE64_<rnc>` + `ECF_P12_PASS_<rnc>` (nunca documentar sus valores).
+- **Solución definitiva aplicada (`46e8edf`, `9a51dc2`, 28-11-2026):** `src/lib/ecf/pkcs12.ts` migrado a `node-forge@1.4.4` (+ `@types/node-forge@1.3.14`, aprobado por Waldy) en memoria sin `openssl` ni `child_process`, con candado anti-OpenSSL y cobertura para `.p12` modernos (AES-256) y legados (RC2-40/SHA-1) + cadena CA. El receptor (`src/lib/ecf/receptor.ts`) admite credenciales por RNC vía `ECF_CERT_PEM_<rnc>` + `ECF_KEY_PEM_<rnc>` o `ECF_P12_BASE64_<rnc>` + `ECF_P12_PASS_<rnc>` con caché por hash.
 
 ---
 
@@ -274,8 +274,8 @@ empresa_principal: "MEDOXIGAS ALC, SRL (RNC 130893489)"
   2. **`TotalITBIS` opcional en exentos:** el parser de recepción exigía un `<TotalITBIS>` numérico. Los e-CF exentos pueden omitirlo; su ausencia no debe convertirse automáticamente en error de especificación ni impedir el acuse.
   3. **`FechaHoraAcuseRecibo` UTC→RD:** el acuse se alimentaba con `new Date().toISOString()` y podía conservar la hora UTC del servidor. `ARECF_v1.0.xsd` exige `dd-MM-yyyy HH:mm:ss` y operativamente debe emitirse en `America/Santo_Domingo` (`UTC-4`).
   4. **XMLDSig `ds:` + custodia `.p12` por RNC:** la verificación/firma debía soportar XMLDSig con prefijo `ds:` y producción necesitaba poder descifrar certificados sin `openssl` usando `node-forge`, incluyendo variables `ECF_P12_BASE64_<rnc>` + `ECF_P12_PASS_<rnc>` además del par PEM por RNC.
-- **Solución aplicada en la ola de hardening pre-Paso 7:** endurecer `src/lib/ecf/receptor.ts` y migrar `src/lib/ecf/pkcs12.ts` a JavaScript puro (`node-forge`) antes de habilitar el Paso 7 en producción. Esta entrada queda como prevención documentada; confirmar el SHA exacto al integrar la rama de hardening.
-- **Candados requeridos:** tests de receptor para `RNCEmisor`/`RNCComprador` en `<ACECF>`, e-CF exento sin `TotalITBIS`, fecha RD en `<ARECF>`, XMLDSig con prefijo `ds:` y lectura `.p12` por `ECF_P12_BASE64_<rnc>`.
+- **Solución aplicada (`46e8edf`, `9a51dc2`, `4d8bf9b`):** migrado `src/lib/ecf/pkcs12.ts` a `node-forge` puro (`ERR-002` cerrado), endurecido `verificarFirmaXmlDsig` (`src/lib/ecf/firma.ts`: prefijos `ds:`, `RSA-SHA1`/`RSA-SHA256`, allowlist exacta de URIs sin `.trim()`, jerarquía estricta `<SignedInfo>/<Reference URI="">/<DigestValue>` sin bypass ni `<Signature>` anidada, validación de vigencia temporal del certificado, preservando byte-identidad de `firmarXmlDsig`), migrado `src/lib/ecf/receptor.ts` a parser estructural por ruta XSD exacta sobre XML canónico sin comentarios/CDATA/namespaces ajenos (`ACECF` `RNCEmisor || RNCComprador`, `TotalITBIS` opcional solo en exentos/tasa 0%, `FechaHoraAcuseRecibo` en hora RD `America/Santo_Domingo`, `leerXmlMultipart` case-insensitive + BOM, y `resolverCredencialesFirmaRncAsync` con `ECF_P12_BASE64_<rnc>` + `ECF_P12_PASS_<rnc>`), y `maxDuration = 60` en los 3 runners de pruebas.
+- **Candados aplicados:** `src/lib/ecf/pkcs12-xsd-excel.test.ts` (30 tests, candado anti-OpenSSL), `src/lib/ecf/ecf.test.ts` (42 tests, bypass `DigestValue`, certificado vencido, allowlist exacta, `<Signature>` anidada) y `src/lib/ecf/receptor.test.ts` (21 tests, comentarios señuelo, `&#49;`, namespaces ajenos, exentos vs gravados 18%/16%, hora RD, `ACECF` `RNCEmisor`, `ECF_P12_BASE64`).
 
 ---
 
@@ -299,7 +299,8 @@ empresa_principal: "MEDOXIGAS ALC, SRL (RNC 130893489)"
 
 ### Requisitos transversales antes de producción
 
-- [ ] **Verificar integrada la migración `node-forge`:** confirmar que `src/lib/ecf/pkcs12.ts` ya no dependa del binario `openssl` en Vercel Serverless y que el receptor resuelva `ECF_CERT_PEM_<rnc>` + `ECF_KEY_PEM_<rnc>` o `ECF_P12_BASE64_<rnc>` + `ECF_P12_PASS_<rnc>`.
+- [x] **Migración `node-forge` + hardening receptor integrados (`46e8edf`, `9a51dc2`, `4d8bf9b`):** `src/lib/ecf/pkcs12.ts` libre de `openssl`, receptor endurecido y verificado (`[accepted]`).
+- [ ] **Configurar certificado receptor en Vercel Production (`ECF_CERT_PEM_131488791` + `ECF_KEY_PEM_131488791` o `ECF_P12_BASE64_131488791` + `ECF_P12_PASS_131488791`)** y validar con `curl` antes de pulsar Paso 8.
 - [ ] **Auditoría pre-`main` (Gemini 4 Neon High)** en `docs/revisiones/` antes de pedir merge a `main`.
 - [ ] **Repetición limpia para MEDOXIGAS ALC, SRL (`130893489`)** — solo después de cerrar OXYMAT 100 % en verde.
 
