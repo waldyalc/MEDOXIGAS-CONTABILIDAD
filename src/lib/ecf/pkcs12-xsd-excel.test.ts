@@ -16,6 +16,7 @@ import {
   validarDocumentoEcf,
 } from "./xml";
 import { execFileSync } from "node:child_process";
+import { X509Certificate } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -151,11 +152,20 @@ function documentoTipo(tipo: TipoEcf): DocumentoEcfInput {
   };
 }
 
-function crearP12Oxymat(carpeta: string): Buffer {
-  const clave = join(carpeta, "oxymat-key.pem");
-  const certificado = join(carpeta, "oxymat-cert.pem");
-  const p12 = join(carpeta, "oxymat.p12");
-  const env = { ...process.env, P12_TEST_PASS: CLAVE_P12 };
+interface CertificadoTemporal {
+  clave: string;
+  certificado: string;
+}
+
+interface P12CadenaTemporal {
+  p12: Buffer;
+  certificadoTitularPem: string;
+  certificadoCaPem: string;
+}
+
+function crearCertificadoAutofirmado(carpeta: string, prefijo: string, sujeto: string): CertificadoTemporal {
+  const clave = join(carpeta, `${prefijo}-key.pem`);
+  const certificado = join(carpeta, `${prefijo}-cert.pem`);
   execFileSync(
     "openssl",
     [
@@ -171,16 +181,138 @@ function crearP12Oxymat(carpeta: string): Buffer {
       "2",
       "-nodes",
       "-subj",
-      `/C=DO/O=OXYMAT SRL/CN=OXYMAT SRL/serialNumber=${RNC_OXYMAT}`,
+      sujeto,
+    ],
+    { stdio: "pipe" },
+  );
+  return { clave, certificado };
+}
+
+function exportarP12Openssl(
+  carpeta: string,
+  nombreSalida: string,
+  clave: string,
+  certificado: string,
+  argumentosExtra: string[],
+): Buffer {
+  const p12 = join(carpeta, nombreSalida);
+  const env = { ...process.env, P12_TEST_PASS: CLAVE_P12 };
+  execFileSync(
+    "openssl",
+    [
+      "pkcs12",
+      "-export",
+      "-out",
+      p12,
+      "-inkey",
+      clave,
+      "-in",
+      certificado,
+      ...argumentosExtra,
+      "-passout",
+      "env:P12_TEST_PASS",
     ],
     { env, stdio: "pipe" },
   );
+  return readFileSync(p12);
+}
+
+function crearP12Oxymat(carpeta: string): Buffer {
+  const par = crearCertificadoAutofirmado(
+    carpeta,
+    "oxymat",
+    `/C=DO/O=OXYMAT SRL/CN=OXYMAT SRL/serialNumber=${RNC_OXYMAT}`,
+  );
+  return exportarP12Openssl(carpeta, "oxymat.p12", par.clave, par.certificado, []);
+}
+
+function crearP12ModernoOpenssl(carpeta: string): Buffer {
+  const par = crearCertificadoAutofirmado(
+    carpeta,
+    "oxymat-moderno",
+    `/C=DO/O=OXYMAT SRL/CN=OXYMAT SRL/serialNumber=${RNC_OXYMAT}`,
+  );
+  return exportarP12Openssl(carpeta, "oxymat-moderno.p12", par.clave, par.certificado, [
+    "-certpbe",
+    "AES-256-CBC",
+    "-keypbe",
+    "AES-256-CBC",
+    "-macalg",
+    "sha256",
+  ]);
+}
+
+function crearP12LegadoOpenssl(carpeta: string): Buffer {
+  const par = crearCertificadoAutofirmado(
+    carpeta,
+    "oxymat-legado",
+    `/C=DO/O=OXYMAT SRL/CN=OXYMAT SRL/serialNumber=${RNC_OXYMAT}`,
+  );
+  return exportarP12Openssl(carpeta, "oxymat-legado.p12", par.clave, par.certificado, [
+    "-legacy",
+    "-certpbe",
+    "PBE-SHA1-RC2-40",
+    "-keypbe",
+    "PBE-SHA1-RC2-40",
+  ]);
+}
+
+function crearP12CadenaOpenssl(carpeta: string): P12CadenaTemporal {
+  const ca = crearCertificadoAutofirmado(carpeta, "ca-intermedia", "/C=DO/O=OXYMAT CA/CN=OXYMAT CA INTERMEDIA");
+  const claveTitular = join(carpeta, "titular-key.pem");
+  const solicitudTitular = join(carpeta, "titular.csr");
+  const certificadoTitular = join(carpeta, "titular-cert.pem");
   execFileSync(
     "openssl",
-    ["pkcs12", "-export", "-out", p12, "-inkey", clave, "-in", certificado, "-passout", "env:P12_TEST_PASS"],
-    { env, stdio: "pipe" },
+    [
+      "req",
+      "-newkey",
+      "rsa:2048",
+      "-keyout",
+      claveTitular,
+      "-out",
+      solicitudTitular,
+      "-nodes",
+      "-subj",
+      `/C=DO/O=OXYMAT SRL/CN=OXYMAT SRL/serialNumber=${RNC_OXYMAT}`,
+    ],
+    { stdio: "pipe" },
   );
-  return readFileSync(p12);
+  execFileSync(
+    "openssl",
+    [
+      "x509",
+      "-req",
+      "-in",
+      solicitudTitular,
+      "-CA",
+      ca.certificado,
+      "-CAkey",
+      ca.clave,
+      "-CAcreateserial",
+      "-out",
+      certificadoTitular,
+      "-days",
+      "2",
+      "-sha256",
+    ],
+    { stdio: "pipe" },
+  );
+  const p12 = exportarP12Openssl(carpeta, "oxymat-cadena.p12", claveTitular, certificadoTitular, [
+    "-certfile",
+    ca.certificado,
+    "-certpbe",
+    "AES-256-CBC",
+    "-keypbe",
+    "AES-256-CBC",
+    "-macalg",
+    "sha256",
+  ]);
+  return {
+    p12,
+    certificadoTitularPem: readFileSync(certificadoTitular, "utf8"),
+    certificadoCaPem: readFileSync(ca.certificado, "utf8"),
+  };
 }
 
 describe("lector PKCS#12 real", () => {
@@ -216,6 +348,92 @@ describe("lector PKCS#12 real", () => {
       rmSync(carpeta, { recursive: true, force: true });
     }
   }, 30000);
+
+  it("lee un .p12 moderno AES-256 con MAC SHA-256 generado por OpenSSL", async () => {
+    const carpeta = mkdtempSync(join(tmpdir(), "ecf-p12-test-"));
+    try {
+      const leido = await leerCertificadoPkcs12(crearP12ModernoOpenssl(carpeta), CLAVE_P12);
+      expect(leido.metadatos.vigente).toBe(true);
+      expect(leido.clavePrivadaPem).toContain("BEGIN PRIVATE KEY");
+      expect(leido.clavePrivadaPem).not.toContain("BEGIN RSA PRIVATE KEY");
+      expect(leido.cadenaCertificadosPem).toEqual([]);
+
+      const firma = firmarXmlDsig(generarXmlEcf(documentoTipo("31")), leido.clavePrivadaPem, leido.certificadoPem);
+      expect(verificarFirmaXmlDsig(firma.xmlFirmado).valida).toBe(true);
+    } finally {
+      rmSync(carpeta, { recursive: true, force: true });
+    }
+  }, 30000);
+
+  it("lee un .p12 legado RC2-40/SHA-1 como los emitidos por Viafirma RD", async () => {
+    const carpeta = mkdtempSync(join(tmpdir(), "ecf-p12-test-"));
+    try {
+      const leido = await leerCertificadoPkcs12(crearP12LegadoOpenssl(carpeta), CLAVE_P12);
+      expect(leido.metadatos.vigente).toBe(true);
+      expect(leido.certificadoPem).toContain("BEGIN CERTIFICATE");
+      expect(leido.cadenaCertificadosPem).toEqual([]);
+
+      const firma = firmarXmlDsig(generarXmlEcf(documentoTipo("31")), leido.clavePrivadaPem, leido.certificadoPem);
+      expect(verificarFirmaXmlDsig(firma.xmlFirmado).valida).toBe(true);
+    } finally {
+      rmSync(carpeta, { recursive: true, force: true });
+    }
+  }, 30000);
+
+  it("identifica el titular por la llave pública y deja la CA intermedia en la cadena", async () => {
+    const carpeta = mkdtempSync(join(tmpdir(), "ecf-p12-test-"));
+    try {
+      const { p12, certificadoTitularPem, certificadoCaPem } = crearP12CadenaOpenssl(carpeta);
+      const leido = await leerCertificadoPkcs12(p12, CLAVE_P12);
+      const titularEsperado = new X509Certificate(certificadoTitularPem);
+      const caEsperada = new X509Certificate(certificadoCaPem);
+      const titularLeido = new X509Certificate(leido.certificadoPem);
+
+      expect(titularLeido.fingerprint256).toBe(titularEsperado.fingerprint256);
+      expect(titularLeido.issuer).toBe(caEsperada.subject);
+      expect(leido.cadenaCertificadosPem).toHaveLength(1);
+      expect(leido.cadenaCertificadosPem.map((pem) => new X509Certificate(pem).fingerprint256)).toEqual([
+        caEsperada.fingerprint256,
+      ]);
+    } finally {
+      rmSync(carpeta, { recursive: true, force: true });
+    }
+  }, 30000);
+
+  it("devuelve error de contraseña claro sin exponer la contraseña escrita", async () => {
+    const carpeta = mkdtempSync(join(tmpdir(), "ecf-p12-test-"));
+    try {
+      const p12 = crearP12Oxymat(carpeta);
+      const claveIncorrecta = "ClaveIncorrecta-Secreta-987";
+      const error = await leerCertificadoPkcs12(p12, claveIncorrecta).catch(
+        (errorDesconocido: unknown) => errorDesconocido,
+      );
+
+      expect(error).toBeInstanceOf(Error);
+      if (!(error instanceof Error)) throw new Error("La lectura con contraseña incorrecta no falló");
+      expect(error.message).toBe("La contraseña del certificado PKCS#12 es incorrecta");
+      expect(error.message).not.toContain(claveIncorrecta);
+    } finally {
+      rmSync(carpeta, { recursive: true, force: true });
+    }
+  }, 30000);
+
+  it("rechaza buffer vacío y bytes corruptos con errores específicos", async () => {
+    await expect(leerCertificadoPkcs12(Buffer.alloc(0), CLAVE_P12)).rejects.toThrow(
+      "El archivo PKCS#12 está vacío o no es un buffer válido",
+    );
+    await expect(leerCertificadoPkcs12(Buffer.from("archivo corrupto"), CLAVE_P12)).rejects.toThrow(
+      /corrupto|formato/i,
+    );
+  });
+
+  it("mantiene el lector PKCS#12 sin openssl, child_process ni archivos temporales", () => {
+    const fuente = readFileSync(new URL("./pkcs12.ts", import.meta.url), "utf8");
+    expect(fuente).not.toMatch(/node:child_process|child_process/);
+    expect(fuente).not.toMatch(/\bopenssl\b/i);
+    expect(fuente).not.toMatch(/\bexecFile(?:Sync)?\b|\bspawn(?:Sync)?\b/);
+    expect(fuente).not.toMatch(/node:fs|mkdtemp|writeFile|tmpdir/);
+  });
 });
 
 describe("validador estricto XSD DGII", () => {
