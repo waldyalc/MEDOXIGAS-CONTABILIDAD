@@ -13,7 +13,7 @@ tags:
   - errores-y-soluciones
 created: 2026-11-27
 updated: 2026-11-28
-estado_actual: "Paso 1 Aprobado ✅ · Paso 2 Aprobado ✅ · Paso 3 (ACECF) Aprobado ✅ · Paso 4 (Simulación 25/25) Aprobado ✅ · Listo para Paso 5 (RI PDF)"
+estado_actual: "Pasos 1–4 Aprobados ✅ · Paso 5 RI subido ✅ · Paso 6 Validación Representación Impresa en curso 🟡"
 piloto: "OXYMAT, SRL (RNC 131488791)"
 empresa_principal: "MEDOXIGAS ALC, SRL (RNC 130893489)"
 ---
@@ -41,7 +41,7 @@ empresa_principal: "MEDOXIGAS ALC, SRL (RNC 130893489)"
 | Ambiente | Base URL DGII | Para qué sirve | Valor fiscal |
 | :--- | :--- | :--- | :--- |
 | **`TesteCF`** | `https://ecf.dgii.gov.do/testecf/...` | Laboratorio libre de ensayos. Valida formato básico pero **NO** cuenta para los contadores de certificación. | Ninguno |
-| **`CerteCF`** | `https://ecf.dgii.gov.do/certecf/...` | **Examen oficial de certificación** (14 pasos). Más estricto que `TesteCF` (compara literales exactos del Excel oficial). | Ninguno |
+| **`CerteCF`** | `https://ecf.dgii.gov.do/certecf/...` | **Examen oficial de certificación** (15 pasos). Más estricto que `TesteCF` (compara literales exactos del Excel oficial). | Ninguno |
 | **`eCF` (Producción)** | `https://ecf.dgii.gov.do/ecf/...` | Facturación fiscal real. **Bloqueado por código** (`confirmarProduccion: true` obligatorio; los runners de pruebas nunca pueden apuntar aquí). | Real (DGII) |
 
 ### Infraestructura propia del sistema
@@ -126,7 +126,7 @@ empresa_principal: "MEDOXIGAS ALC, SRL (RNC 130893489)"
 - **Síntoma:** Al intentar firmar `202611275421801.xml` desde `https://ferreteria.medoxigas.com`, el servidor devolvía error al descifrar/leer el `.p12` aun estando guardado correctamente en `ecf_config`.
 - **Causa raíz:** `src/lib/ecf/pkcs12.ts` ejecutaba el binario del sistema `openssl`, el cual **no viene instalado en el runtime Serverless de Vercel** (en el VPS sí existe OpenSSL 3.5.5).
 - **Solución temporal:** Ejecutar la firma y los runners de certificación desde el preview único del VPS (`https://medoxigas-agentes.tail25e53a.ts.net`), que comparte la misma base de datos Supabase y sí cuenta con OpenSSL.
-- **Solución definitiva pendiente (antes de pasar a `main`):** Pedir aprobación de Waldy para agregar `node-forge` (+ `@types/node-forge`) en `package.json` y reemplazar la dependencia del binario `openssl` por JavaScript puro en `src/lib/ecf/pkcs12.ts`.
+- **Estado actualizado (28-11-2026, pre-Paso 7):** la solución definitiva es la migración de `src/lib/ecf/pkcs12.ts` a `node-forge` (+ `@types/node-forge`), eliminando la dependencia del binario `openssl` en Vercel Serverless. Esta migración forma parte del hardening pre-Paso 7 y debe verificarse integrada antes de producción; en paralelo el receptor admite credenciales por RNC en formato `ECF_CERT_PEM_<rnc>` + `ECF_KEY_PEM_<rnc>` o `ECF_P12_BASE64_<rnc>` + `ECF_P12_PASS_<rnc>` (nunca documentar sus valores).
 
 ---
 
@@ -267,17 +267,41 @@ empresa_principal: "MEDOXIGAS ALC, SRL (RNC 130893489)"
 
 ---
 
-## 5. Progreso de los 14 pasos de certificación DGII — OXYMAT SRL (`131488791`)
+### ERR-014 — Cuatro bugs del receptor atrapados antes de Producción/Paso 7 (prevenidos)
+- **Fecha / Hilo:** 28-11-2026 · Hardening pre-Paso 7 / recepción electrónica
+- **Hallazgos detectados ANTES de exponer el receptor a la DGII:**
+  1. **`<ACECF>` `RNCEmisor`:** el receptor validaba `RNCComprador` contra el RNC de la ruta. En la prueba real la DGII simula un comprador que aprueba/rechaza comprobantes emitidos por OXYMAT, por lo que la validación correcta es `RNCEmisor = 131488791`; `RNCComprador` puede ser el RNC del comprador simulado.
+  2. **`TotalITBIS` opcional en exentos:** el parser de recepción exigía un `<TotalITBIS>` numérico. Los e-CF exentos pueden omitirlo; su ausencia no debe convertirse automáticamente en error de especificación ni impedir el acuse.
+  3. **`FechaHoraAcuseRecibo` UTC→RD:** el acuse se alimentaba con `new Date().toISOString()` y podía conservar la hora UTC del servidor. `ARECF_v1.0.xsd` exige `dd-MM-yyyy HH:mm:ss` y operativamente debe emitirse en `America/Santo_Domingo` (`UTC-4`).
+  4. **XMLDSig `ds:` + custodia `.p12` por RNC:** la verificación/firma debía soportar XMLDSig con prefijo `ds:` y producción necesitaba poder descifrar certificados sin `openssl` usando `node-forge`, incluyendo variables `ECF_P12_BASE64_<rnc>` + `ECF_P12_PASS_<rnc>` además del par PEM por RNC.
+- **Solución aplicada en la ola de hardening pre-Paso 7:** endurecer `src/lib/ecf/receptor.ts` y migrar `src/lib/ecf/pkcs12.ts` a JavaScript puro (`node-forge`) antes de habilitar el Paso 7 en producción. Esta entrada queda como prevención documentada; confirmar el SHA exacto al integrar la rama de hardening.
+- **Candados requeridos:** tests de receptor para `RNCEmisor`/`RNCComprador` en `<ACECF>`, e-CF exento sin `TotalITBIS`, fecha RD en `<ARECF>`, XMLDSig con prefijo `ds:` y lectura `.p12` por `ECF_P12_BASE64_<rnc>`.
+
+---
+
+## 5. Progreso de los 15 pasos de certificación DGII — OXYMAT SRL (`131488791`)
 
 - [x] **Paso 1 — Postulación Desarrollo Propio (`CerteCF`)** — Aprobado en verde (`27-11-2026`).
 - [x] **Paso 2 — Pruebas de Datos e-CF (`CerteCF`)** — Aprobado en verde: `21/21` Comprobantes + `4/4` Resúmenes `RFCE` + `4/4` XML `< 250Mil` (`27-11-2026`).
 - [x] **Paso 3 — Pruebas de Datos Aprobación Comercial (`ACECF`, 11 filas)** — Aprobado en verde a la primera (`28-11-2026`, `80e5c42`).
 - [x] **Paso 4 — Pruebas de Simulación e-CF (`25/25` en orden 18/3/4 + `4/4` `< 250Mil`, `secuenciaBase=1201`)** — Aprobado en verde (`28-11-2026`, `5c86962`). Respaldo completo en `/root/referencias/ecf-oxymat/paso4-simulacion-1201/`.
-- [ ] **Paso 5 — Pruebas de Simulación Representación Impresa (11 PDFs con QR oficial, <= 10 MB)** — 11 PDFs **generados y verificados automáticamente** (`28-11-2026`, merge `0168de5`): plantillas reales del sistema (DocumentoPapel/NC/ND Alegra) vía Chromium print, QR byte-exact vs manifiesto `1201` (zbarimg 300dpi), literales exactos vs XML, geometría QR >= 2cm del borde, `qpdf` limpio, total `585,640` bytes. En `/root/referencias/ecf-oxymat/paso5-ri-pdf/` + `manifiesto-paso5.json`. *Pendiente: subida manual de Waldy al portal y aprobación DGII.*
-- [ ] **Pasos 6–13 — Validación RI, URL Servicios Prueba, Recepción e-CF (`ARECF`), Recepción Aprobación Comercial (`ACECF`), URL Servicios Producción** — *Pendiente.*
-- [ ] **Paso 14 — Declaración Jurada y Corte desde Alegra (`último_eNCF + 1`)** — *Pendiente.*
-- [ ] **Requisito técnico obligatorio antes de `main` / Vercel Producción:** agregar `node-forge` (+ `@types/node-forge`) en `src/lib/ecf/pkcs12.ts` (con aprobación explícita de Waldy) y correr **Auditoría pre-`main` (Gemini 4 Neon High)** en `docs/revisiones/`.
-- [ ] **Repetición limpia para MEDOXIGAS ALC, SRL (`130893489`)** — *Solo después de cerrar OXYMAT 100 % en verde.*
+- [x] **Paso 5 — Pruebas de Simulación Representación Impresa (11 PDFs con QR oficial, <= 10 MB)** — Completado y **subido al portal DGII** (`28-11-2026`). Los 11 PDFs quedaron verificados automáticamente: plantillas reales del sistema vía Chromium print, QR byte-exact vs manifiesto `1201`, literales exactos vs XML, geometría QR >= 2 cm del borde, `qpdf` limpio, total `585,640` bytes. Evidencia en `/root/referencias/ecf-oxymat/paso5-ri-pdf/` + `manifiesto-paso5.json`.
+- [ ] **Paso 6 — Validación Representación Impresa** — **EN CURSO** (`28-11-2026`): espera pasiva mientras la DGII valida manualmente los 11 PDFs y códigos QR subidos.
+- [ ] **Paso 7 — URL Servicios Prueba** — *Pendiente.* Registrar las URLs públicas HTTPS de `https://ferreteria.medoxigas.com/api/ecf/131488791/...` y configurar antes el certificado receptor en Vercel Production.
+- [ ] **Paso 8 — Inicio Prueba Recepción e-CF** — *Pendiente.* No pulsar hasta completar el checklist `curl` en vivo de `docs/investigaciones/dgii-pasos-7-15.md`.
+- [ ] **Paso 9 — Recepción e-CF** — *Pendiente.* La DGII enviará e-CFs válidos/negativos y el receptor deberá responder `<ARECF>` firmado conforme a `ARECF_v1.0.xsd`.
+- [ ] **Paso 10 — Inicio Prueba Recepción Aprobación Comercial** — *Pendiente.*
+- [ ] **Paso 11 — Recepción Aprobación Comercial** — *Pendiente.* La DGII enviará `<ACECF>` firmados simulando aprobación/rechazo de comprobantes emitidos por OXYMAT (`RNCEmisor = 131488791`).
+- [ ] **Paso 12 — URL Servicios Producción** — *Pendiente.* Registrar las URLs definitivas HTTPS en producción.
+- [ ] **Paso 13 — Declaración Jurada** — *Pendiente.* Descargar, firmar XMLDSig sin alterar bytes ni nombre original, y subir al portal.
+- [ ] **Paso 14 — Verificación Estatus** — *Pendiente.* Confirmación final de estatus por DGII.
+- [ ] **Paso 15 — Finalizado** — *Pendiente.* Autorización como Emisor Electrónico y corte desde Alegra usando `último_eNCF + 1` por serie/tipo, sin duplicar ni reiniciar secuencias.
+
+### Requisitos transversales antes de producción
+
+- [ ] **Verificar integrada la migración `node-forge`:** confirmar que `src/lib/ecf/pkcs12.ts` ya no dependa del binario `openssl` en Vercel Serverless y que el receptor resuelva `ECF_CERT_PEM_<rnc>` + `ECF_KEY_PEM_<rnc>` o `ECF_P12_BASE64_<rnc>` + `ECF_P12_PASS_<rnc>`.
+- [ ] **Auditoría pre-`main` (Gemini 4 Neon High)** en `docs/revisiones/` antes de pedir merge a `main`.
+- [ ] **Repetición limpia para MEDOXIGAS ALC, SRL (`130893489`)** — solo después de cerrar OXYMAT 100 % en verde.
 
 ---
 

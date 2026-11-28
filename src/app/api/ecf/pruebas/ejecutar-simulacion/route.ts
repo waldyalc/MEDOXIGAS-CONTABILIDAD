@@ -27,6 +27,7 @@ import { createClient } from "@/lib/supabase/server";
 import type { Database, Json } from "@/lib/supabase/types";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 const TAMANO_MAXIMO_CERTIFICADO = 2 * 1024 * 1024;
 
