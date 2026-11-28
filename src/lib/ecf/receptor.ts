@@ -186,80 +186,140 @@ function decodificarEntidadesXml(texto: string): string {
   });
 }
 
-function escaparRegex(texto: string): string {
-  return texto.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+interface DocumentoXmlParseado {
+  raiz: string;
+  rutas: Map<string, string[]>;
 }
 
-function extraerTextoEtiqueta(xml: string, nombre: string): string | null {
-  const etiqueta = escaparRegex(nombre);
-  const patron = new RegExp(
-    `<(?:[A-Za-z_][\\w.-]*:)?${etiqueta}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/(?:[A-Za-z_][\\w.-]*:)?${etiqueta}\\s*>`,
-  );
-  const valor = patron.exec(xml)?.[1];
-  if (valor !== undefined) return decodificarEntidadesXml(valor).trim();
-  const autocerrada = new RegExp(`<(?:[A-Za-z_][\\w.-]*:)?${etiqueta}(?:\\s[^>]*)?/>`);
-  return autocerrada.test(xml) ? "" : null;
+function nombreLocalEtiqueta(nombre: string): string {
+  const separador = nombre.indexOf(":");
+  return separador === -1 ? nombre : nombre.slice(separador + 1);
 }
 
-function raizXmlEs(xml: string, nombre: string): boolean {
-  const etiqueta = escaparRegex(nombre);
-  let inicio = xml.replace(/^\uFEFF/, "").trimStart();
-  if (inicio.startsWith("<?xml")) {
-    const finDeclaracion = inicio.indexOf("?>");
-    if (finDeclaracion === -1) return false;
-    inicio = inicio.slice(finDeclaracion + 2).trimStart();
+function agregarValorRuta(rutas: Map<string, string[]>, ruta: string, valor: string): void {
+  const existentes = rutas.get(ruta);
+  if (existentes) existentes.push(valor);
+  else rutas.set(ruta, [valor]);
+}
+
+function procesarEtiquetaCanonica(
+  interior: string,
+  pila: string[],
+  nodos: Array<{ tieneHijos: boolean; texto: string }>,
+  rutas: Map<string, string[]>,
+): string | null {
+  if (interior.startsWith("/")) {
+    const nodo = nodos.pop();
+    const ruta = pila.join("/");
+    pila.pop();
+    if (nodo && !nodo.tieneHijos) {
+      agregarValorRuta(rutas, ruta, decodificarEntidadesXml(nodo.texto).trim());
+    }
+    return null;
   }
-  const abre = new RegExp(`^<(?:[A-Za-z_][\\w.-]*:)?${etiqueta}(?:\\s[^>]*)?>`).test(inicio);
-  const cierra = new RegExp(`<\\/(?:[A-Za-z_][\\w.-]*:)?${etiqueta}\\s*>\\s*$`).test(xml);
-  return abre && cierra;
+  const nombre = interior.split(/\s/, 1)[0] ?? "";
+  const local = nombreLocalEtiqueta(nombre);
+  const padre = nodos.at(-1);
+  if (padre) padre.tieneHijos = true;
+  pila.push(local);
+  nodos.push({ tieneHijos: false, texto: "" });
+  return pila.length === 1 ? local : null;
 }
 
-function xmlBienFormado(xml: string): boolean {
+function canonicalizarSinFirmaSeguro(xml: string): string | null {
   try {
-    canonicalizarXmlBasico(xml, true);
-    return true;
+    const canonico = canonicalizarXmlBasico(xml.replace(/^\uFEFF/, ""), true);
+    return canonico.trim() === "" ? null : canonico;
   } catch {
-    return false;
+    return null;
   }
 }
 
-function numeroEtiqueta(xml: string, nombre: string): number {
-  const texto = extraerTextoEtiqueta(xml, nombre);
+function anexarTextoNodoActual(nodos: Array<{ tieneHijos: boolean; texto: string }>, fragmento: string): void {
+  const actual = nodos.at(-1);
+  if (actual && fragmento !== "") actual.texto += fragmento;
+}
+
+function parsearXmlCanonico(xml: string): DocumentoXmlParseado | null {
+  const canonico = canonicalizarSinFirmaSeguro(xml);
+  if (canonico === null) return null;
+
+  const rutas = new Map<string, string[]>();
+  const pila: string[] = [];
+  const nodos: Array<{ tieneHijos: boolean; texto: string }> = [];
+  let raiz: string | null = null;
+  let posicion = 0;
+
+  while (posicion < canonico.length) {
+    const inicio = canonico.indexOf("<", posicion);
+    if (inicio === -1) break;
+    anexarTextoNodoActual(nodos, canonico.slice(posicion, inicio));
+    const fin = canonico.indexOf(">", inicio + 1);
+    if (fin === -1) return null;
+    const raizDetectada = procesarEtiquetaCanonica(canonico.slice(inicio + 1, fin), pila, nodos, rutas);
+    if (raizDetectada !== null && raiz !== null) return null;
+    if (raizDetectada !== null) raiz = raizDetectada;
+    posicion = fin + 1;
+  }
+
+  return raiz !== null && pila.length === 0 ? { raiz, rutas } : null;
+}
+
+function valoresRuta(doc: DocumentoXmlParseado | null, ruta: string): readonly string[] {
+  return doc?.rutas.get(ruta) ?? [];
+}
+
+function textoUnicoRuta(doc: DocumentoXmlParseado | null, ruta: string): string | null {
+  const valores = valoresRuta(doc, ruta);
+  return valores.length === 1 ? (valores[0] ?? null) : null;
+}
+
+function parsearDecimalEstricto(texto: string | null): number {
   if (texto === null || texto === "") return Number.NaN;
   if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(texto)) return Number.NaN;
   const numero = Number(texto);
   return Number.isFinite(numero) ? numero : Number.NaN;
 }
 
-const ETIQUETAS_BASE_GRAVADA_ITBIS = ["MontoGravadoI1", "MontoGravadoI2", "TotalITBIS1", "TotalITBIS2"] as const;
-const RE_ITEM_GRAVADO_ITBIS =
-  /<(?:[A-Za-z_][\w.-]*:)?IndicadorFacturacion(?:\s[^>]*)?>\s*[12]\s*<\/(?:[A-Za-z_][\w.-]*:)?IndicadorFacturacion\s*>/;
+const RUTAS_BASE_GRAVADA_ITBIS = [
+  "ECF/Encabezado/Totales/MontoGravadoI1",
+  "ECF/Encabezado/Totales/MontoGravadoI2",
+  "ECF/Encabezado/Totales/TotalITBIS1",
+  "ECF/Encabezado/Totales/TotalITBIS2",
+] as const;
 
-function requiereTotalItbis(xml: string): boolean {
-  for (const etiqueta of ETIQUETAS_BASE_GRAVADA_ITBIS) {
-    if (extraerTextoEtiqueta(xml, etiqueta) === null) continue;
-    const numero = numeroEtiqueta(xml, etiqueta);
+function requiereTotalItbis(doc: DocumentoXmlParseado): boolean {
+  for (const ruta of RUTAS_BASE_GRAVADA_ITBIS) {
+    const valores = valoresRuta(doc, ruta);
+    if (valores.length === 0) continue;
+    if (valores.length > 1) return true;
+    const numero = parsearDecimalEstricto(valores[0] ?? null);
     if (!Number.isFinite(numero) || numero > 0) return true;
   }
-  return RE_ITEM_GRAVADO_ITBIS.test(xml);
+  return valoresRuta(doc, "ECF/DetallesItems/Item/IndicadorFacturacion").some(
+    (indicador) => indicador === "1" || indicador === "2",
+  );
 }
 
-function resolverTotalItbisEcf(xml: string): number {
-  const textoTotalItbis = extraerTextoEtiqueta(xml, "TotalITBIS");
-  if (textoTotalItbis !== null) return numeroEtiqueta(xml, "TotalITBIS");
-  return requiereTotalItbis(xml) ? Number.NaN : 0;
+function resolverTotalItbisEcf(doc: DocumentoXmlParseado | null): number {
+  if (!doc) return Number.NaN;
+  const valores = valoresRuta(doc, "ECF/Encabezado/Totales/TotalITBIS");
+  if (valores.length > 1) return Number.NaN;
+  if (valores.length === 1) return parsearDecimalEstricto(valores[0] ?? null);
+  return requiereTotalItbis(doc) ? Number.NaN : 0;
 }
 
-function analizarEcf(xml: string): DatosEcfXml {
-  const rncEmisor = extraerTextoEtiqueta(xml, "RNCEmisor") ?? "";
-  const razonSocialEmisor = extraerTextoEtiqueta(xml, "RazonSocialEmisor") ?? "";
-  const tipoEcf = extraerTextoEtiqueta(xml, "TipoeCF") ?? "";
-  const encf = extraerTextoEtiqueta(xml, "eNCF") ?? "";
-  const fechaEmision = extraerTextoEtiqueta(xml, "FechaEmision") ?? "";
-  const rncComprador = extraerTextoEtiqueta(xml, "RNCComprador") ?? "";
-  const montoTotal = numeroEtiqueta(xml, "MontoTotal");
-  const totalItbis = resolverTotalItbisEcf(xml);
+function analizarEcf(doc: DocumentoXmlParseado | null): DatosEcfXml {
+  const rncEmisor = textoUnicoRuta(doc, "ECF/Encabezado/Emisor/RNCEmisor") ?? "";
+  const razonSocialEmisor = textoUnicoRuta(doc, "ECF/Encabezado/Emisor/RazonSocialEmisor") ?? "";
+  const tipoEcf = textoUnicoRuta(doc, "ECF/Encabezado/IdDoc/TipoeCF") ?? "";
+  const encf = textoUnicoRuta(doc, "ECF/Encabezado/IdDoc/eNCF") ?? "";
+  const fechaEmision = textoUnicoRuta(doc, "ECF/Encabezado/Emisor/FechaEmision") ?? "";
+  const rncComprador = textoUnicoRuta(doc, "ECF/Encabezado/Comprador/RNCComprador") ?? "";
+  const montoTotal = parsearDecimalEstricto(textoUnicoRuta(doc, "ECF/Encabezado/Totales/MontoTotal"));
+  const totalItbis = resolverTotalItbisEcf(doc);
   const camposCompletos =
+    doc?.raiz === "ECF" &&
     esRnc(rncEmisor) &&
     razonSocialEmisor !== "" &&
     TIPOS_ECF_VALIDOS.has(tipoEcf) &&
@@ -302,11 +362,12 @@ export function validarSemillaFirmadaYCrearToken(
 ): { ok: true; token: string; expira: string; expedido: string } | { ok: false; error: string; status: number } {
   const limpio = rnc.trim();
   if (!esRnc(limpio)) return { ok: false, error: "El RNC de la ruta debe tener 9 u 11 dígitos", status: 400 };
-  if (!raizXmlEs(xmlSemillaFirmada, "SemillaModel") || !xmlBienFormado(xmlSemillaFirmada)) {
+  const doc = parsearXmlCanonico(xmlSemillaFirmada);
+  if (doc?.raiz !== "SemillaModel") {
     return { ok: false, error: "La semilla firmada no es un SemillaModel XML bien formado", status: 400 };
   }
-  const valor = extraerTextoEtiqueta(xmlSemillaFirmada, "valor");
-  const fecha = extraerTextoEtiqueta(xmlSemillaFirmada, "fecha");
+  const valor = textoUnicoRuta(doc, "SemillaModel/valor");
+  const fecha = textoUnicoRuta(doc, "SemillaModel/fecha");
   if (!valor || !fecha) return { ok: false, error: "La semilla firmada debe incluir valor y fecha", status: 400 };
   const firma = verificarFirmaXmlDsig(xmlSemillaFirmada);
   if (!firma.valida) {
@@ -406,8 +467,9 @@ export function procesarRecepcionEcf(args: {
   const rncReceptor = args.rncReceptor.trim();
   if (!esRnc(rncReceptor)) return { status: 400, arecfXml: "", estadoArecf: "1", codigoMotivoNoRecibido: "1" };
 
-  const datos = analizarEcf(args.xmlCrudo);
-  const estructuraValida = raizXmlEs(args.xmlCrudo, "ECF") && xmlBienFormado(args.xmlCrudo);
+  const doc = parsearXmlCanonico(args.xmlCrudo);
+  const datos = analizarEcf(doc);
+  const estructuraValida = doc?.raiz === "ECF";
   const verificacion: ResultadoVerificacionXmlDsig = estructuraValida
     ? verificarFirmaXmlDsig(args.xmlCrudo)
     : { valida: false, motivo: "XML mal formado" };
@@ -445,14 +507,15 @@ interface DatosAprobacionXml {
   detalleMotivoRechazo?: string;
 }
 
-function analizarAprobacionXml(xml: string): DatosAprobacionXml {
-  const estadoTexto = extraerTextoEtiqueta(xml, "Estado") ?? "";
+function analizarAprobacionXml(doc: DocumentoXmlParseado): DatosAprobacionXml {
+  const base = "ACECF/DetalleAprobacionComercial";
+  const estadoTexto = textoUnicoRuta(doc, `${base}/Estado`) ?? "";
   return {
-    rncEmisor: extraerTextoEtiqueta(xml, "RNCEmisor") ?? "",
-    rncComprador: extraerTextoEtiqueta(xml, "RNCComprador") ?? "",
-    encf: extraerTextoEtiqueta(xml, "eNCF") ?? "",
+    rncEmisor: textoUnicoRuta(doc, `${base}/RNCEmisor`) ?? "",
+    rncComprador: textoUnicoRuta(doc, `${base}/RNCComprador`) ?? "",
+    encf: textoUnicoRuta(doc, `${base}/eNCF`) ?? "",
     estado: estadoTexto === "1" || estadoTexto === "2" ? estadoTexto : null,
-    detalleMotivoRechazo: extraerTextoEtiqueta(xml, "DetalleMotivoRechazo") ?? undefined,
+    detalleMotivoRechazo: textoUnicoRuta(doc, `${base}/DetalleMotivoRechazo`) ?? undefined,
   };
 }
 
@@ -475,7 +538,8 @@ export function procesarAprobacionComercialRecibida(args: {
 }): ResultadoAprobacionComercialRecibida {
   const rncReceptor = args.rncReceptor.trim();
   if (!esRnc(rncReceptor)) return { ok: false, status: 400, mensaje: "El RNC receptor de la ruta es inválido" };
-  if (!raizXmlEs(args.xmlCrudo, "ACECF") || !xmlBienFormado(args.xmlCrudo)) {
+  const doc = parsearXmlCanonico(args.xmlCrudo);
+  if (doc?.raiz !== "ACECF") {
     return { ok: false, status: 400, mensaje: "El XML recibido no es un ACECF bien formado" };
   }
   const firma = verificarFirmaXmlDsig(args.xmlCrudo);
@@ -486,7 +550,7 @@ export function procesarAprobacionComercialRecibida(args: {
       mensaje: `La firma XMLDSig del ACECF no es válida: ${firma.motivo ?? "firma rechazada"}`,
     };
   }
-  const datos = analizarAprobacionXml(args.xmlCrudo);
+  const datos = analizarAprobacionXml(doc);
   const error = errorCamposAprobacion(datos, rncReceptor);
   if (error !== null) return { ok: false, status: 400, mensaje: error };
   if (datos.estado === null)

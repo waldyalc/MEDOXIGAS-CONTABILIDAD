@@ -425,6 +425,43 @@ describe("POST recepcion/api/ecf", () => {
     }
   });
 
+  it("ignora señuelos en comentarios XML y decodifica entidades numéricas en IndicadorFacturacion", async () => {
+    const token = await tokenPara(RNC_OXYMAT);
+
+    // 1) Comentario señuelo con <TotalITBIS>0.00</TotalITBIS> en E31 gravado sin TotalITBIS real
+    const totalItbisEnComentario = generarXmlEcf(documentoE31(RNC_OXYMAT, "E310000000106")).replace(
+      /<TotalITBIS>[^<]*<\/TotalITBIS>/,
+      "<!--<TotalITBIS>0.00</TotalITBIS>-->",
+    );
+    const resp1 = await postRecepcionEcf(
+      solicitudXml(firmarDocumento(totalItbisEnComentario), RNC_OXYMAT, token),
+      contexto(RNC_OXYMAT),
+    );
+    expect(await resp1.text()).toContain("<CodigoMotivoNoRecibido>1</CodigoMotivoNoRecibido>");
+
+    // 2) Comentario señuelo con <RNCComprador>131488791</RNCComprador> cuando el comprador real es otro RNC
+    const rncEnComentario = generarXmlEcf(documentoE31(RNC_MEDOXIGAS, "E310000000107")).replace(
+      "<Comprador>",
+      `<!--<RNCComprador>${RNC_OXYMAT}</RNCComprador>--><Comprador>`,
+    );
+    const resp2 = await postRecepcionEcf(
+      solicitudXml(firmarDocumento(rncEnComentario), RNC_OXYMAT, token),
+      contexto(RNC_OXYMAT),
+    );
+    expect(await resp2.text()).toContain("<CodigoMotivoNoRecibido>4</CodigoMotivoNoRecibido>");
+
+    // 3) IndicadorFacturacion gravado codificado como entidad numérica &#49; sin TotalITBIS
+    const indicadorEntidad = generarXmlEcf(documentoE31Exento(RNC_OXYMAT, "E310000000108")).replace(
+      "<IndicadorFacturacion>4</IndicadorFacturacion>",
+      "<IndicadorFacturacion>&#49;</IndicadorFacturacion>",
+    );
+    const resp3 = await postRecepcionEcf(
+      solicitudXml(firmarDocumento(indicadorEntidad), RNC_OXYMAT, token),
+      contexto(RNC_OXYMAT),
+    );
+    expect(await resp3.text()).toContain("<CodigoMotivoNoRecibido>1</CodigoMotivoNoRecibido>");
+  });
+
   it("no recibe un exento si TotalITBIS aparece con contenido no numérico o vacío", async () => {
     const token = await tokenPara(RNC_OXYMAT);
     for (const etiquetaInvalida of [

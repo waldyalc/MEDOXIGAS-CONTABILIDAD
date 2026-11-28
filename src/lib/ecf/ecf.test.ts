@@ -1052,14 +1052,17 @@ describe("candados de seguridad XMLDSig (hallazgos Verifier Track 1B)", () => {
     );
     expect(verificarFirmaXmlDsig(c14nDesconocida).valida).toBe(false);
 
-    for (const uri of [
-      "http://www.w3.org/TR/2001/REC-xml-c14n-20010315",
-      "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256",
-      "http://www.w3.org/2000/09/xmldsig#enveloped-signature",
-      "http://www.w3.org/2001/04/xmlenc#sha256",
-    ]) {
+    const casosAllowlist: Array<[string, string]> = [
+      ["http://www.w3.org/TR/2001/REC-xml-c14n-20010315", "Algoritmo de canonicalización XMLDSig no soportado"],
+      ["http://www.w3.org/2001/04/xmldsig-more#rsa-sha256", "Algoritmo de firma XMLDSig no soportado"],
+      ["http://www.w3.org/2000/09/xmldsig#enveloped-signature", "Las transformaciones XMLDSig no son válidas"],
+      ["http://www.w3.org/2001/04/xmlenc#sha256", "Algoritmo de digest XMLDSig no soportado"],
+    ];
+    for (const [uri, motivoEsperado] of casosAllowlist) {
       const conEspacios = firmado.xmlFirmado.replace(`Algorithm="${uri}"`, `Algorithm=" ${uri} "`);
-      expect(verificarFirmaXmlDsig(conEspacios).valida).toBe(false);
+      const resultado = verificarFirmaXmlDsig(conEspacios);
+      expect(resultado.valida).toBe(false);
+      expect(resultado.motivo).toContain(motivoEsperado);
     }
   });
 
