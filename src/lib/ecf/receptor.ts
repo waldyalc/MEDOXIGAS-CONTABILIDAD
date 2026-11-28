@@ -193,7 +193,7 @@ function escaparRegex(texto: string): string {
 function extraerTextoEtiqueta(xml: string, nombre: string): string | null {
   const etiqueta = escaparRegex(nombre);
   const patron = new RegExp(
-    `<(?:[A-Za-z_][\\w.-]*:)?${etiqueta}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/(?:[A-Za-z_][\\w.-]*:)?${etiqueta}>`,
+    `<(?:[A-Za-z_][\\w.-]*:)?${etiqueta}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/(?:[A-Za-z_][\\w.-]*:)?${etiqueta}\\s*>`,
   );
   const valor = patron.exec(xml)?.[1];
   if (valor !== undefined) return decodificarEntidadesXml(valor).trim();
@@ -210,7 +210,7 @@ function raizXmlEs(xml: string, nombre: string): boolean {
     inicio = inicio.slice(finDeclaracion + 2).trimStart();
   }
   const abre = new RegExp(`^<(?:[A-Za-z_][\\w.-]*:)?${etiqueta}(?:\\s[^>]*)?>`).test(inicio);
-  const cierra = new RegExp(`<\\/(?:[A-Za-z_][\\w.-]*:)?${etiqueta}>\\s*$`).test(xml);
+  const cierra = new RegExp(`<\\/(?:[A-Za-z_][\\w.-]*:)?${etiqueta}\\s*>\\s*$`).test(xml);
   return abre && cierra;
 }
 
@@ -233,7 +233,7 @@ function numeroEtiqueta(xml: string, nombre: string): number {
 
 const ETIQUETAS_BASE_GRAVADA_ITBIS = ["MontoGravadoI1", "MontoGravadoI2", "TotalITBIS1", "TotalITBIS2"] as const;
 const RE_ITEM_GRAVADO_ITBIS =
-  /<(?:[A-Za-z_][\w.-]*:)?IndicadorFacturacion(?:\s[^>]*)?>\s*[12]\s*<\/(?:[A-Za-z_][\w.-]*:)?IndicadorFacturacion>/;
+  /<(?:[A-Za-z_][\w.-]*:)?IndicadorFacturacion(?:\s[^>]*)?>\s*[12]\s*<\/(?:[A-Za-z_][\w.-]*:)?IndicadorFacturacion\s*>/;
 
 function requiereTotalItbis(xml: string): boolean {
   for (const etiqueta of ETIQUETAS_BASE_GRAVADA_ITBIS) {

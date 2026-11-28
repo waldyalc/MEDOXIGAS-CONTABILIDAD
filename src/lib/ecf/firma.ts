@@ -466,19 +466,19 @@ function base64DesdeElemento(elemento: ElementoXmlLocal | null): string | null {
 
 function algoritmoDigestXmlDsig(referenciaContenido: string): AlgoritmoDigestXmlDsig | null {
   const metodo = extraerUnicoElementoXmlLocal(referenciaContenido, "DigestMethod");
-  const uri = valorAtributoXml(metodo?.atributos ?? [], "Algorithm")?.trim() ?? "";
+  const uri = valorAtributoXml(metodo?.atributos ?? [], "Algorithm") ?? "";
   return ALGORITMOS_DIGEST_PERMITIDOS.get(uri) ?? null;
 }
 
 function algoritmoFirmaXmlDsig(signedInfoContenido: string): AlgoritmoFirmaXmlDsig | null {
   const metodo = extraerUnicoElementoXmlLocal(signedInfoContenido, "SignatureMethod");
-  const uri = valorAtributoXml(metodo?.atributos ?? [], "Algorithm")?.trim() ?? "";
+  const uri = valorAtributoXml(metodo?.atributos ?? [], "Algorithm") ?? "";
   return ALGORITMOS_FIRMA_PERMITIDOS.get(uri) ?? null;
 }
 
 function canonizacionExclusivaXmlDsig(signedInfoContenido: string): boolean | null {
   const metodo = extraerUnicoElementoXmlLocal(signedInfoContenido, "CanonicalizationMethod");
-  const uri = valorAtributoXml(metodo?.atributos ?? [], "Algorithm")?.trim() ?? "";
+  const uri = valorAtributoXml(metodo?.atributos ?? [], "Algorithm") ?? "";
   return ALGORITMOS_C14N_PERMITIDOS.get(uri) ?? null;
 }
 
@@ -489,7 +489,7 @@ function transformsEnvelopedValidos(referenciaContenido: string): boolean {
   if (transforms.length === 0) return false;
   let tieneEnveloped = false;
   for (const transform of transforms) {
-    const uri = valorAtributoXml(transform.atributos, "Algorithm")?.trim() ?? "";
+    const uri = valorAtributoXml(transform.atributos, "Algorithm") ?? "";
     if (!TRANSFORMS_PERMITIDOS.has(uri)) return false;
     if (uri === ENVELOPED_ALGORITHM) tieneEnveloped = true;
   }
@@ -598,7 +598,9 @@ function extraerDatosFirmaXmlDsig(xml: string): ExtraccionFirmaXmlDsig {
   const firmas = extraerElementosXmlLocal(xml, "Signature");
   if (firmas.length === 0) return { ok: false, motivo: "El XML no contiene una firma XMLDSig" };
   const firma = firmas.length === 1 ? firmas[0] : null;
-  if (!firma) return { ok: false, motivo: "El XML contiene múltiples firmas XMLDSig" };
+  if (!firma || extraerElementosXmlLocal(firma.contenido, "Signature").length > 0) {
+    return { ok: false, motivo: "El XML contiene múltiples firmas XMLDSig" };
+  }
   const signatureValue = base64DesdeElemento(extraerUnicoElementoXmlLocal(firma.contenido, "SignatureValue"));
   const codigoSeguridad = signatureValue?.slice(0, 6);
   const signedInfo = extraerUnicoElementoXmlLocal(firma.contenido, "SignedInfo");

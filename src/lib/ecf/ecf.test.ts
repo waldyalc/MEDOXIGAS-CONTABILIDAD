@@ -1051,5 +1051,25 @@ describe("candados de seguridad XMLDSig (hallazgos Verifier Track 1B)", () => {
       "http://evil.example/xml-exc-c14n#",
     );
     expect(verificarFirmaXmlDsig(c14nDesconocida).valida).toBe(false);
+
+    for (const uri of [
+      "http://www.w3.org/TR/2001/REC-xml-c14n-20010315",
+      "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256",
+      "http://www.w3.org/2000/09/xmldsig#enveloped-signature",
+      "http://www.w3.org/2001/04/xmlenc#sha256",
+    ]) {
+      const conEspacios = firmado.xmlFirmado.replace(`Algorithm="${uri}"`, `Algorithm=" ${uri} "`);
+      expect(verificarFirmaXmlDsig(conEspacios).valida).toBe(false);
+    }
+  });
+
+  it("rechaza una etiqueta Signature anidada dentro de la firma principal", () => {
+    const par = generarCertificadoPruebaAutocontenido("131488791", "OXYMAT SRL");
+    const firmado = firmarXmlDsig(generarXmlEcf(documentoBase()), par.clavePrivadaPem, par.certificadoPem);
+    const conFirmaAnidada = firmado.xmlFirmado.replace("</Signature>", "<Signature/></Signature>");
+
+    const resultado = verificarFirmaXmlDsig(conFirmaAnidada);
+    expect(resultado.valida).toBe(false);
+    expect(resultado.motivo).toContain("múltiples firmas");
   });
 });

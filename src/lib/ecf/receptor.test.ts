@@ -400,20 +400,29 @@ describe("POST recepcion/api/ecf", () => {
     expect(Math.abs(ahoraMs - fechaUtcMs)).toBeGreaterThan(3.5 * 60 * 60 * 1000);
   });
 
-  it("no recibe un E31 gravado al 18% si se elimina TotalITBIS", async () => {
+  it("no recibe un E31 gravado al 18% o 16% sin TotalITBIS incluso con espacios legales en cierres XML", async () => {
     const token = await tokenPara(RNC_OXYMAT);
-    const xmlGravado = generarXmlEcf(documentoE31(RNC_OXYMAT, "E310000000104"));
-    const sinTotalItbis = xmlGravado.replace(/<TotalITBIS>[^<]*<\/TotalITBIS>/, "");
-    expect(sinTotalItbis).not.toBe(xmlGravado);
+    const xml18 = generarXmlEcf(documentoE31(RNC_OXYMAT, "E310000000104"))
+      .replace(/<TotalITBIS>[^<]*<\/TotalITBIS>/, "")
+      .replace("</MontoGravadoI1>", "</MontoGravadoI1 >")
+      .replace("</TotalITBIS1>", "</TotalITBIS1 >")
+      .replace("</IndicadorFacturacion>", "</IndicadorFacturacion >");
+    const xml16 = generarXmlEcf(documentoE31(RNC_OXYMAT, "E310000000105"))
+      .replace(/<TotalITBIS>[^<]*<\/TotalITBIS>/, "")
+      .replace("<MontoGravadoI1>100.00</MontoGravadoI1>", "<MontoGravadoI2>100.00</MontoGravadoI2 >")
+      .replace("<TotalITBIS1>18.00</TotalITBIS1>", "<TotalITBIS2>16.00</TotalITBIS2 >")
+      .replace("<IndicadorFacturacion>1</IndicadorFacturacion>", "<IndicadorFacturacion>2</IndicadorFacturacion >");
 
-    const response = await postRecepcionEcf(
-      solicitudXml(firmarDocumento(sinTotalItbis), RNC_OXYMAT, token),
-      contexto(RNC_OXYMAT),
-    );
-    expect(response.status).toBe(200);
-    const arecf = await response.text();
-    expect(arecf).toContain("<Estado>1</Estado>");
-    expect(arecf).toContain("<CodigoMotivoNoRecibido>1</CodigoMotivoNoRecibido>");
+    for (const xmlInvalido of [xml18, xml16]) {
+      const response = await postRecepcionEcf(
+        solicitudXml(firmarDocumento(xmlInvalido), RNC_OXYMAT, token),
+        contexto(RNC_OXYMAT),
+      );
+      expect(response.status).toBe(200);
+      const arecf = await response.text();
+      expect(arecf).toContain("<Estado>1</Estado>");
+      expect(arecf).toContain("<CodigoMotivoNoRecibido>1</CodigoMotivoNoRecibido>");
+    }
   });
 
   it("no recibe un exento si TotalITBIS aparece con contenido no numérico o vacío", async () => {
