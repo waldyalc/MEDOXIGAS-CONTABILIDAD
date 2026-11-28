@@ -16,6 +16,21 @@ const C14N_ALGORITHM = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315";
 const RSA_SHA256_ALGORITHM = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256";
 const ENVELOPED_ALGORITHM = "http://www.w3.org/2000/09/xmldsig#enveloped-signature";
 const SHA256_ALGORITHM = "http://www.w3.org/2001/04/xmlenc#sha256";
+const ALGORITMOS_DIGEST_PERMITIDOS: ReadonlyMap<string, "sha256" | "sha1"> = new Map([
+  [SHA256_ALGORITHM, "sha256"],
+  ["http://www.w3.org/2000/09/xmldsig#sha1", "sha1"],
+]);
+const ALGORITMOS_FIRMA_PERMITIDOS: ReadonlyMap<string, "RSA-SHA256" | "RSA-SHA1"> = new Map([
+  [RSA_SHA256_ALGORITHM, "RSA-SHA256"],
+  ["http://www.w3.org/2000/09/xmldsig#rsa-sha1", "RSA-SHA1"],
+]);
+const ALGORITMOS_C14N_PERMITIDOS: ReadonlyMap<string, boolean> = new Map([
+  [C14N_ALGORITHM, false],
+  [`${C14N_ALGORITHM}#WithComments`, false],
+  ["http://www.w3.org/2001/10/xml-exc-c14n#", true],
+  ["http://www.w3.org/2001/10/xml-exc-c14n#WithComments", true],
+]);
+const TRANSFORMS_PERMITIDOS: ReadonlySet<string> = new Set([ENVELOPED_ALGORITHM, ...ALGORITMOS_C14N_PERMITIDOS.keys()]);
 
 export interface ResultadoFirmaXmlDsig {
   xmlFirmado: string;
@@ -389,11 +404,12 @@ function encontrarCierreElementoXml(
   return null;
 }
 
-function extraerElementoXmlLocal(xml: string, nombreLocalBuscado: string): ElementoXmlLocal | null {
+function extraerElementosXmlLocal(xml: string, nombreLocalBuscado: string): ElementoXmlLocal[] {
+  const encontrados: ElementoXmlLocal[] = [];
   let posicion = 0;
   while (posicion < xml.length) {
     const inicio = xml.indexOf("<", posicion);
-    if (inicio === -1) return null;
+    if (inicio === -1) break;
     const especial = saltarSeccionEspecialXml(xml, inicio);
     if (especial !== null) {
       posicion = especial;
@@ -411,23 +427,31 @@ function extraerElementoXmlLocal(xml: string, nombreLocalBuscado: string): Eleme
       continue;
     }
     if (etiqueta.autoCerrada) {
-      return {
+      encontrados.push({
         nombre: etiqueta.nombre,
         atributos: etiqueta.atributos,
         texto: xml.slice(inicio, fin + 1),
         contenido: "",
-      };
+      });
+      posicion = fin + 1;
+      continue;
     }
     const cierre = encontrarCierreElementoXml(xml, fin + 1, etiqueta.nombre);
     if (!cierre) throw new Error(`XML mal formado: la etiqueta ${etiqueta.nombre} no cierra correctamente`);
-    return {
+    encontrados.push({
       nombre: etiqueta.nombre,
       atributos: etiqueta.atributos,
       texto: xml.slice(inicio, cierre.fin),
       contenido: xml.slice(fin + 1, cierre.inicioCierre),
-    };
+    });
+    posicion = cierre.fin;
   }
-  return null;
+  return encontrados;
+}
+
+function extraerUnicoElementoXmlLocal(xml: string, nombreLocalBuscado: string): ElementoXmlLocal | null {
+  const encontrados = extraerElementosXmlLocal(xml, nombreLocalBuscado);
+  return encontrados.length === 1 ? (encontrados[0] ?? null) : null;
 }
 
 function valorAtributoXml(atributos: readonly AtributoXml[], nombre: string): string | null {
@@ -435,27 +459,75 @@ function valorAtributoXml(atributos: readonly AtributoXml[], nombre: string): st
   return valor === undefined ? null : decodificarEntidadesXml(valor);
 }
 
-function extraerBase64EtiquetaLocal(xml: string, nombreLocal: string): string | null {
-  const elemento = extraerElementoXmlLocal(xml, nombreLocal);
-  return elemento?.contenido.replace(/\s/g, "") ?? null;
+function base64DesdeElemento(elemento: ElementoXmlLocal | null): string | null {
+  const limpio = elemento?.contenido.replace(/\s/g, "") ?? "";
+  return limpio === "" ? null : limpio;
 }
 
-function algoritmoDigestXmlDsig(bloqueFirma: string): AlgoritmoDigestXmlDsig {
-  const metodo = extraerElementoXmlLocal(bloqueFirma, "DigestMethod");
-  const algoritmo = valorAtributoXml(metodo?.atributos ?? [], "Algorithm")?.toLowerCase() ?? "";
-  return algoritmo.includes("#sha1") ? "sha1" : "sha256";
+function algoritmoDigestXmlDsig(referenciaContenido: string): AlgoritmoDigestXmlDsig | null {
+  const metodo = extraerUnicoElementoXmlLocal(referenciaContenido, "DigestMethod");
+  const uri = valorAtributoXml(metodo?.atributos ?? [], "Algorithm")?.trim() ?? "";
+  return ALGORITMOS_DIGEST_PERMITIDOS.get(uri) ?? null;
 }
 
-function algoritmoFirmaXmlDsig(bloqueFirma: string): AlgoritmoFirmaXmlDsig {
-  const metodo = extraerElementoXmlLocal(bloqueFirma, "SignatureMethod");
-  const algoritmo = valorAtributoXml(metodo?.atributos ?? [], "Algorithm")?.toLowerCase() ?? "";
-  return algoritmo.includes("#rsa-sha1") ? "RSA-SHA1" : "RSA-SHA256";
+function algoritmoFirmaXmlDsig(signedInfoContenido: string): AlgoritmoFirmaXmlDsig | null {
+  const metodo = extraerUnicoElementoXmlLocal(signedInfoContenido, "SignatureMethod");
+  const uri = valorAtributoXml(metodo?.atributos ?? [], "Algorithm")?.trim() ?? "";
+  return ALGORITMOS_FIRMA_PERMITIDOS.get(uri) ?? null;
 }
 
-function canonizacionExclusivaXmlDsig(bloqueFirma: string): boolean {
-  const metodo = extraerElementoXmlLocal(bloqueFirma, "CanonicalizationMethod");
-  const algoritmo = valorAtributoXml(metodo?.atributos ?? [], "Algorithm")?.toLowerCase() ?? "";
-  return algoritmo.includes("xml-exc-c14n");
+function canonizacionExclusivaXmlDsig(signedInfoContenido: string): boolean | null {
+  const metodo = extraerUnicoElementoXmlLocal(signedInfoContenido, "CanonicalizationMethod");
+  const uri = valorAtributoXml(metodo?.atributos ?? [], "Algorithm")?.trim() ?? "";
+  return ALGORITMOS_C14N_PERMITIDOS.get(uri) ?? null;
+}
+
+function transformsEnvelopedValidos(referenciaContenido: string): boolean {
+  const bloqueTransforms = extraerUnicoElementoXmlLocal(referenciaContenido, "Transforms");
+  if (!bloqueTransforms) return false;
+  const transforms = extraerElementosXmlLocal(bloqueTransforms.contenido, "Transform");
+  if (transforms.length === 0) return false;
+  let tieneEnveloped = false;
+  for (const transform of transforms) {
+    const uri = valorAtributoXml(transform.atributos, "Algorithm")?.trim() ?? "";
+    if (!TRANSFORMS_PERMITIDOS.has(uri)) return false;
+    if (uri === ENVELOPED_ALGORITHM) tieneEnveloped = true;
+  }
+  return tieneEnveloped;
+}
+
+function extraerReferenciaFirmada(
+  signedInfoContenido: string,
+  codigoSeguridad: string | undefined,
+):
+  | { ok: true; digestEsperado: string; algoritmoDigest: AlgoritmoDigestXmlDsig }
+  | { ok: false; motivo: string; codigoSeguridad?: string } {
+  const referencia = extraerUnicoElementoXmlLocal(signedInfoContenido, "Reference");
+  if (!referencia)
+    return { ok: false, motivo: "La firma XMLDSig debe contener exactamente una referencia", codigoSeguridad };
+  if (valorAtributoXml(referencia.atributos, "URI") !== "") {
+    return {
+      ok: false,
+      motivo: "La referencia XMLDSig debe cubrir el documento completo (URI vacío)",
+      codigoSeguridad,
+    };
+  }
+  if (!transformsEnvelopedValidos(referencia.contenido)) {
+    return {
+      ok: false,
+      motivo: "Las transformaciones XMLDSig no son válidas o no incluyen enveloped-signature",
+      codigoSeguridad,
+    };
+  }
+  const algoritmoDigest = algoritmoDigestXmlDsig(referencia.contenido);
+  if (!algoritmoDigest) {
+    return { ok: false, motivo: "Algoritmo de digest XMLDSig no soportado", codigoSeguridad };
+  }
+  const digestEsperado = base64DesdeElemento(extraerUnicoElementoXmlLocal(referencia.contenido, "DigestValue"));
+  if (!digestEsperado) {
+    return { ok: false, motivo: "La firma XMLDSig no contiene un DigestValue único en SignedInfo", codigoSeguridad };
+  }
+  return { ok: true, digestEsperado, algoritmoDigest };
 }
 
 function esAtributoNamespace(atributo: AtributoXml): boolean {
@@ -515,17 +587,42 @@ function canonicalizarSignedInfoConContexto(
   return canonicalizarXmlBasico(`${inicioConContexto}${signedInfo.slice(fin + 1)}`, false);
 }
 
+function extraerCertificadoKeyInfo(firmaContenido: string): string | null {
+  const keyInfo = extraerUnicoElementoXmlLocal(firmaContenido, "KeyInfo");
+  if (!keyInfo) return null;
+  const certificados = extraerElementosXmlLocal(keyInfo.contenido, "X509Certificate");
+  return base64DesdeElemento(certificados[0] ?? null);
+}
+
 function extraerDatosFirmaXmlDsig(xml: string): ExtraccionFirmaXmlDsig {
-  const firma = extraerElementoXmlLocal(xml, "Signature");
-  if (!firma) return { ok: false, motivo: "El XML no contiene una firma XMLDSig" };
-  const signatureValue = extraerBase64EtiquetaLocal(firma.texto, "SignatureValue");
+  const firmas = extraerElementosXmlLocal(xml, "Signature");
+  if (firmas.length === 0) return { ok: false, motivo: "El XML no contiene una firma XMLDSig" };
+  const firma = firmas.length === 1 ? firmas[0] : null;
+  if (!firma) return { ok: false, motivo: "El XML contiene múltiples firmas XMLDSig" };
+  const signatureValue = base64DesdeElemento(extraerUnicoElementoXmlLocal(firma.contenido, "SignatureValue"));
   const codigoSeguridad = signatureValue?.slice(0, 6);
-  const digestEsperado = extraerBase64EtiquetaLocal(firma.texto, "DigestValue");
-  const certificadoBase64Xml = extraerBase64EtiquetaLocal(firma.texto, "X509Certificate");
-  const signedInfo = extraerElementoXmlLocal(firma.texto, "SignedInfo");
-  if (!signatureValue || !digestEsperado || !certificadoBase64Xml || !signedInfo) {
+  const signedInfo = extraerUnicoElementoXmlLocal(firma.contenido, "SignedInfo");
+  const certificadoBase64Xml = extraerCertificadoKeyInfo(firma.contenido);
+  if (!signatureValue || !certificadoBase64Xml || !signedInfo) {
     return { ok: false, motivo: "La firma XMLDSig está incompleta", codigoSeguridad };
   }
+  if (extraerElementosXmlLocal(firma.contenido, "DigestValue").length !== 1) {
+    return {
+      ok: false,
+      motivo: "La firma XMLDSig contiene elementos DigestValue duplicados o fuera de SignedInfo",
+      codigoSeguridad,
+    };
+  }
+  const canonizacionExclusiva = canonizacionExclusivaXmlDsig(signedInfo.contenido);
+  if (canonizacionExclusiva === null) {
+    return { ok: false, motivo: "Algoritmo de canonicalización XMLDSig no soportado", codigoSeguridad };
+  }
+  const algoritmoFirma = algoritmoFirmaXmlDsig(signedInfo.contenido);
+  if (!algoritmoFirma) {
+    return { ok: false, motivo: "Algoritmo de firma XMLDSig no soportado", codigoSeguridad };
+  }
+  const referencia = extraerReferenciaFirmada(signedInfo.contenido, codigoSeguridad);
+  if (!referencia.ok) return referencia;
   return {
     ok: true,
     codigoSeguridad,
@@ -533,11 +630,11 @@ function extraerDatosFirmaXmlDsig(xml: string): ExtraccionFirmaXmlDsig {
       firma,
       signedInfo,
       signatureValue,
-      digestEsperado,
+      digestEsperado: referencia.digestEsperado,
       certificadoBase64Xml,
-      algoritmoDigest: algoritmoDigestXmlDsig(firma.texto),
-      algoritmoFirma: algoritmoFirmaXmlDsig(firma.texto),
-      canonizacionExclusiva: canonizacionExclusivaXmlDsig(firma.texto),
+      algoritmoDigest: referencia.algoritmoDigest,
+      algoritmoFirma,
+      canonizacionExclusiva,
       codigoSeguridad: codigoSeguridad ?? "",
     },
   };
@@ -688,7 +785,16 @@ export function firmarXmlDsig(
   };
 }
 
-export function verificarFirmaXmlDsig(xmlFirmado: string): ResultadoVerificacionXmlDsig {
+function certificadoEstaVigente(certificado: X509Certificate, ahora: Date): boolean {
+  const validoDesde = Date.parse(certificado.validFrom);
+  const validoHasta = Date.parse(certificado.validTo);
+  const instante = ahora.getTime();
+  return (
+    Number.isFinite(validoDesde) && Number.isFinite(validoHasta) && instante >= validoDesde && instante <= validoHasta
+  );
+}
+
+export function verificarFirmaXmlDsig(xmlFirmado: string, ahora = new Date()): ResultadoVerificacionXmlDsig {
   try {
     const xmlLimpio = xmlFirmado.replace(/^\uFEFF/, "");
     const extraccion = extraerDatosFirmaXmlDsig(xmlLimpio);
@@ -703,6 +809,13 @@ export function verificarFirmaXmlDsig(xmlFirmado: string): ResultadoVerificacion
 
     const certificadoPem = `-----BEGIN CERTIFICATE-----\n${datos.certificadoBase64Xml}\n-----END CERTIFICATE-----`;
     const certificado = new X509Certificate(certificadoPem);
+    if (!certificadoEstaVigente(certificado, ahora)) {
+      return {
+        valida: false,
+        motivo: "El certificado digital de la firma está vencido o aún no es vigente",
+        codigoSeguridad,
+      };
+    }
     const canonicalizaciones = canonicalizacionesSignedInfoPosibles(xmlLimpio, datos);
     const valida = verificarSignatureValueXmlDsig(certificado, datos, canonicalizaciones);
     return valida

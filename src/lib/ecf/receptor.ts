@@ -231,6 +231,25 @@ function numeroEtiqueta(xml: string, nombre: string): number {
   return Number.isFinite(numero) ? numero : Number.NaN;
 }
 
+const ETIQUETAS_BASE_GRAVADA_ITBIS = ["MontoGravadoI1", "MontoGravadoI2", "TotalITBIS1", "TotalITBIS2"] as const;
+const RE_ITEM_GRAVADO_ITBIS =
+  /<(?:[A-Za-z_][\w.-]*:)?IndicadorFacturacion(?:\s[^>]*)?>\s*[12]\s*<\/(?:[A-Za-z_][\w.-]*:)?IndicadorFacturacion>/;
+
+function requiereTotalItbis(xml: string): boolean {
+  for (const etiqueta of ETIQUETAS_BASE_GRAVADA_ITBIS) {
+    if (extraerTextoEtiqueta(xml, etiqueta) === null) continue;
+    const numero = numeroEtiqueta(xml, etiqueta);
+    if (!Number.isFinite(numero) || numero > 0) return true;
+  }
+  return RE_ITEM_GRAVADO_ITBIS.test(xml);
+}
+
+function resolverTotalItbisEcf(xml: string): number {
+  const textoTotalItbis = extraerTextoEtiqueta(xml, "TotalITBIS");
+  if (textoTotalItbis !== null) return numeroEtiqueta(xml, "TotalITBIS");
+  return requiereTotalItbis(xml) ? Number.NaN : 0;
+}
+
 function analizarEcf(xml: string): DatosEcfXml {
   const rncEmisor = extraerTextoEtiqueta(xml, "RNCEmisor") ?? "";
   const razonSocialEmisor = extraerTextoEtiqueta(xml, "RazonSocialEmisor") ?? "";
@@ -239,8 +258,7 @@ function analizarEcf(xml: string): DatosEcfXml {
   const fechaEmision = extraerTextoEtiqueta(xml, "FechaEmision") ?? "";
   const rncComprador = extraerTextoEtiqueta(xml, "RNCComprador") ?? "";
   const montoTotal = numeroEtiqueta(xml, "MontoTotal");
-  const textoTotalItbis = extraerTextoEtiqueta(xml, "TotalITBIS");
-  const totalItbis = textoTotalItbis === null ? 0 : numeroEtiqueta(xml, "TotalITBIS");
+  const totalItbis = resolverTotalItbisEcf(xml);
   const camposCompletos =
     esRnc(rncEmisor) &&
     razonSocialEmisor !== "" &&

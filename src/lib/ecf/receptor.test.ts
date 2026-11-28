@@ -400,6 +400,22 @@ describe("POST recepcion/api/ecf", () => {
     expect(Math.abs(ahoraMs - fechaUtcMs)).toBeGreaterThan(3.5 * 60 * 60 * 1000);
   });
 
+  it("no recibe un E31 gravado al 18% si se elimina TotalITBIS", async () => {
+    const token = await tokenPara(RNC_OXYMAT);
+    const xmlGravado = generarXmlEcf(documentoE31(RNC_OXYMAT, "E310000000104"));
+    const sinTotalItbis = xmlGravado.replace(/<TotalITBIS>[^<]*<\/TotalITBIS>/, "");
+    expect(sinTotalItbis).not.toBe(xmlGravado);
+
+    const response = await postRecepcionEcf(
+      solicitudXml(firmarDocumento(sinTotalItbis), RNC_OXYMAT, token),
+      contexto(RNC_OXYMAT),
+    );
+    expect(response.status).toBe(200);
+    const arecf = await response.text();
+    expect(arecf).toContain("<Estado>1</Estado>");
+    expect(arecf).toContain("<CodigoMotivoNoRecibido>1</CodigoMotivoNoRecibido>");
+  });
+
   it("no recibe un exento si TotalITBIS aparece con contenido no numérico o vacío", async () => {
     const token = await tokenPara(RNC_OXYMAT);
     for (const etiquetaInvalida of [

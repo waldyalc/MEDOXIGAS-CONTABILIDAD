@@ -999,3 +999,57 @@ describe("campos avanzados XSD nivel 2", () => {
     expect(calcularToleranciaGlobalDgii(5)).toBe(5);
   });
 });
+
+describe("candados de seguridad XMLDSig (hallazgos Verifier Track 1B)", () => {
+  it("rechaza bypass con DigestValue suelto antes de SignedInfo cuando el documento fue alterado", () => {
+    const par = generarCertificadoPruebaAutocontenido("131488791", "OXYMAT SRL");
+    const firmado = firmarXmlDsig(generarXmlEcf(documentoBase()), par.clavePrivadaPem, par.certificadoPem);
+    const alterado = firmado.xmlFirmado.replace("<MontoTotal>118.00</MontoTotal>", "<MontoTotal>999.00</MontoTotal>");
+    const digestFalso = firmarXmlDsig(
+      generarXmlEcf(documentoBase()).replace("<MontoTotal>118.00</MontoTotal>", "<MontoTotal>999.00</MontoTotal>"),
+      par.clavePrivadaPem,
+      par.certificadoPem,
+    ).digestValue;
+    const conDigestSuelto = alterado.replace("<SignedInfo", `<DigestValue>${digestFalso}</DigestValue><SignedInfo`);
+
+    const resultado = verificarFirmaXmlDsig(conDigestSuelto);
+    expect(resultado.valida).toBe(false);
+    expect(resultado.motivo).toContain("DigestValue");
+  });
+
+  it("rechaza un certificado vencido o no vigente al momento de verificar la firma", () => {
+    const par = generarCertificadoPruebaAutocontenido("131488791", "OXYMAT SRL");
+    const firmado = firmarXmlDsig(generarXmlEcf(documentoBase()), par.clavePrivadaPem, par.certificadoPem);
+
+    const futuroVencido = verificarFirmaXmlDsig(firmado.xmlFirmado, new Date("2099-01-01T00:00:00Z"));
+    expect(futuroVencido.valida).toBe(false);
+    expect(futuroVencido.motivo).toContain("vencido");
+
+    const pasadoNoVigente = verificarFirmaXmlDsig(firmado.xmlFirmado, new Date("2020-01-01T00:00:00Z"));
+    expect(pasadoNoVigente.valida).toBe(false);
+    expect(pasadoNoVigente.motivo).toContain("vencido");
+  });
+
+  it("rechaza URIs de algoritmos XMLDSig fuera de la allowlist exacta", () => {
+    const par = generarCertificadoPruebaAutocontenido("131488791", "OXYMAT SRL");
+    const firmado = firmarXmlDsig(generarXmlEcf(documentoBase()), par.clavePrivadaPem, par.certificadoPem);
+
+    const digestDesconocido = firmado.xmlFirmado.replace(
+      "http://www.w3.org/2001/04/xmlenc#sha256",
+      "http://evil.example/custom#sha1",
+    );
+    expect(verificarFirmaXmlDsig(digestDesconocido).valida).toBe(false);
+
+    const firmaDesconocida = firmado.xmlFirmado.replace(
+      "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256",
+      "http://evil.example/custom#rsa-sha1",
+    );
+    expect(verificarFirmaXmlDsig(firmaDesconocida).valida).toBe(false);
+
+    const c14nDesconocida = firmado.xmlFirmado.replace(
+      "http://www.w3.org/TR/2001/REC-xml-c14n-20010315",
+      "http://evil.example/xml-exc-c14n#",
+    );
+    expect(verificarFirmaXmlDsig(c14nDesconocida).valida).toBe(false);
+  });
+});
