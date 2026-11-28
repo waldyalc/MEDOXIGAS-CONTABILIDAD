@@ -1,7 +1,7 @@
 import {
   leerXmlMultipart,
   procesarRecepcionEcf,
-  resolverCredencialesFirmaRnc,
+  resolverCredencialesFirmaRncAsync,
   validarRncRuta,
   verificarTokenReceptor,
 } from "@/lib/ecf/receptor";
@@ -26,7 +26,7 @@ export async function POST(request: Request, contexto: ContextoRuta) {
   }
   if (!xml) return Response.json({ error: "Debe enviar el e-CF en multipart/form-data campo xml" }, { status: 400 });
 
-  const credenciales = resolverCredencialesFirmaRnc(rnc);
+  const credenciales = await resolverCredencialesFirmaRncAsync(rnc);
   if (!credenciales) {
     return Response.json({ error: "No hay certificado de firma configurado para este RNC receptor" }, { status: 500 });
   }

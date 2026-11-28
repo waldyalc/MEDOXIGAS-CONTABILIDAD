@@ -5,9 +5,10 @@ import {
   generarCertificadoPruebaAutocontenido,
   verificarFirmaXmlDsig,
 } from "./firma";
+import { leerCertificadoPkcs12 } from "./pkcs12";
 import type { ParCertificadoEcf } from "./tipos";
-import { escapeXml, generarXmlArecf } from "./xml";
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { escapeXml, formatearFechaHoraDgii, generarXmlArecf } from "./xml";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 const RE_RNC = /^\d{9}(\d{2})?$/;
 const RE_ENCF = /^E(31|32|33|34|41|43|44|45|46|47)\d{10}$/;
@@ -16,6 +17,7 @@ const VIGENCIA_TOKEN_MS = 60 * 60 * 1000;
 const SECRETO_PRUEBA = "medoxigas-ecf-receptor-solo-pruebas";
 const TIPOS_ECF_VALIDOS = new Set(["31", "32", "33", "34", "41", "43", "44", "45", "46", "47"]);
 const certificadosPruebaPorRnc = new Map<string, ParCertificadoEcf>();
+const credencialesP12PorHash = new Map<string, Promise<ParCertificadoEcf>>();
 
 interface PayloadSelloReceptor {
   proposito: "semilla" | "token";
@@ -194,9 +196,10 @@ function extraerTextoEtiqueta(xml: string, nombre: string): string | null {
     `<(?:[A-Za-z_][\\w.-]*:)?${etiqueta}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/(?:[A-Za-z_][\\w.-]*:)?${etiqueta}>`,
   );
   const valor = patron.exec(xml)?.[1];
-  return valor === undefined ? null : decodificarEntidadesXml(valor).trim();
+  if (valor !== undefined) return decodificarEntidadesXml(valor).trim();
+  const autocerrada = new RegExp(`<(?:[A-Za-z_][\\w.-]*:)?${etiqueta}(?:\\s[^>]*)?/>`);
+  return autocerrada.test(xml) ? "" : null;
 }
-
 function raizXmlEs(xml: string, nombre: string): boolean {
   const etiqueta = escaparRegex(nombre);
   let inicio = xml.replace(/^\uFEFF/, "").trimStart();
@@ -233,7 +236,8 @@ function analizarEcf(xml: string): DatosEcfXml {
   const fechaEmision = extraerTextoEtiqueta(xml, "FechaEmision") ?? "";
   const rncComprador = extraerTextoEtiqueta(xml, "RNCComprador") ?? "";
   const montoTotal = numeroEtiqueta(xml, "MontoTotal");
-  const totalItbis = numeroEtiqueta(xml, "TotalITBIS");
+  const textoTotalItbis = extraerTextoEtiqueta(xml, "TotalITBIS");
+  const totalItbis = textoTotalItbis === null ? 0 : numeroEtiqueta(xml, "TotalITBIS");
   const camposCompletos =
     esRnc(rncEmisor) &&
     razonSocialEmisor !== "" &&
@@ -339,7 +343,7 @@ function firmarAcuseRecepcion(args: {
       encf: args.datos.encf,
       estado: args.estado,
       codigoMotivoNoRecibido: args.codigoMotivo,
-      fechaHoraAcuseRecibo: new Date().toISOString(),
+      fechaHoraAcuseRecibo: formatearFechaHoraDgii(new Date()),
     });
     return firmarXmlDsig(acuse, args.clavePrivadaPem, args.certificadoPem).xmlFirmado;
   } catch {
@@ -435,7 +439,9 @@ function errorCamposAprobacion(datos: DatosAprobacionXml, rncReceptor: string): 
   if (!esRnc(datos.rncEmisor) || !esRnc(datos.rncComprador) || !esEncf(datos.encf) || datos.estado === null) {
     return "El ACECF no cumple los campos mínimos del formato DGII";
   }
-  if (datos.rncComprador !== rncReceptor) return "El RNCComprador del ACECF no corresponde con el RNC de la ruta";
+  if (datos.rncEmisor !== rncReceptor && datos.rncComprador !== rncReceptor) {
+    return "El RNCEmisor o RNCComprador del ACECF debe corresponder con el RNC de la ruta";
+  }
   if (datos.estado === "2" && !datos.detalleMotivoRechazo?.trim()) {
     return "El rechazo comercial debe incluir DetalleMotivoRechazo";
   }
@@ -492,7 +498,7 @@ export function resolverCredencialesFirmaRnc(rnc: string): ParCertificadoEcf | n
   }
   if (process.env.ECF_ALLOW_TEST_SELF_SIGNED === "true" && process.env.NODE_ENV !== "production") {
     const existente = certificadosPruebaPorRnc.get(limpio);
-    if (existente) return existente;
+    if (existente !== undefined) return existente;
     const generado = generarCertificadoPruebaAutocontenido(limpio, `RECEPTOR DE PRUEBA ${limpio}`);
     certificadosPruebaPorRnc.set(limpio, generado);
     return generado;
@@ -500,14 +506,63 @@ export function resolverCredencialesFirmaRnc(rnc: string): ParCertificadoEcf | n
   return null;
 }
 
-export async function leerXmlMultipart(formData: FormData): Promise<string | null> {
-  const entrada = formData.get("xml");
-  if (typeof entrada === "string") return entrada === "" ? null : entrada;
-  if (!entrada) return null;
+function hashCredencialP12(base64: string, contrasena: string): string {
+  return createHash("sha256").update(base64, "utf8").update("\0").update(contrasena, "utf8").digest("hex");
+}
+
+async function leerParCertificadoP12(base64: string, contrasena: string): Promise<ParCertificadoEcf> {
+  const leido = await leerCertificadoPkcs12(Buffer.from(base64, "base64"), contrasena);
+  return { certificadoPem: leido.certificadoPem, clavePrivadaPem: leido.clavePrivadaPem };
+}
+
+export async function resolverCredencialesFirmaRncAsync(rnc: string): Promise<ParCertificadoEcf | null> {
+  const directo = resolverCredencialesFirmaRnc(rnc);
+  if (directo) return directo;
+  const limpio = rnc.trim();
+  if (!esRnc(limpio)) return null;
+  const base64 = process.env[`ECF_P12_BASE64_${limpio}`]?.trim();
+  const contrasena = process.env[`ECF_P12_PASS_${limpio}`];
+  if (!base64 || contrasena === undefined) return null;
+
+  const claveCache = `${limpio}:${hashCredencialP12(base64, contrasena)}`;
+  const existente = credencialesP12PorHash.get(claveCache);
+  if (existente !== undefined) return existente;
+  const pendiente = leerParCertificadoP12(base64, contrasena);
+  credencialesP12PorHash.set(claveCache, pendiente);
   try {
-    const bytes = await entrada.arrayBuffer();
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return await pendiente;
+  } catch (error) {
+    credencialesP12PorHash.delete(claveCache);
+    throw error;
+  }
+}
+
+type EntradaFormData = NonNullable<ReturnType<FormData["get"]>>;
+
+async function textoEntradaXml(entrada: EntradaFormData): Promise<string | null> {
+  try {
+    const texto =
+      typeof entrada === "string"
+        ? entrada
+        : new TextDecoder("utf-8", { fatal: true }).decode(await entrada.arrayBuffer());
+    const limpio = texto.replace(/^\uFEFF/, "");
+    return limpio === "" ? null : limpio;
   } catch {
     return null;
   }
+}
+
+function textoPareceXml(texto: string): boolean {
+  return texto.trimStart().startsWith("<");
+}
+
+export async function leerXmlMultipart(formData: FormData): Promise<string | null> {
+  const entradas = [...formData.entries()];
+  const nombrada = entradas.find(([nombre]) => nombre.toLowerCase() === "xml")?.[1];
+  if (nombrada !== undefined) return textoEntradaXml(nombrada);
+  for (const [, entrada] of entradas) {
+    const texto = await textoEntradaXml(entrada);
+    if (texto !== null && textoPareceXml(texto)) return texto;
+  }
+  return null;
 }
