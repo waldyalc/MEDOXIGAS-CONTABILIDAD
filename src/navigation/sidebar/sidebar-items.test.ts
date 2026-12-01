@@ -91,13 +91,22 @@ describe("filtrarItemsPorRol", () => {
     const inventario = items("admin").find((item) => item.id === "inventario");
     if (inventario?.subItems == null) throw new Error("Inventario debe tener submenú");
     expect(inventario.subItems.map((sub) => sub.url)).toEqual([
+      "/dashboard/inventario",
       "/dashboard/productos",
+      "/dashboard/inventario/stock-bajo",
       "/dashboard/reportes/valor-inventario",
       "/dashboard/inventario/ajustes",
-      "/dashboard/inventario/transferencias",
       "/dashboard/inventario/listas-precios",
-      "/dashboard/inventario/almacenes",
       "/dashboard/inventario/categorias",
+    ]);
+    expect(inventario.subItems.map((sub) => sub.title)).toEqual([
+      "Inicio",
+      "Productos y servicios",
+      "Stock bajo",
+      "Valor de inventario",
+      "Ajustes de inventario",
+      "Listas de precios",
+      "Categorías",
     ]);
 
     const contabilidad = items("admin").find((item) => item.id === "contabilidad");
@@ -128,7 +137,7 @@ describe("filtrarItemsPorRol", () => {
     ]);
   });
 
-  test("Productos vive dentro de Inventario como primer subítem", () => {
+  test("Productos vive dentro de Inventario después del Inicio congelado", () => {
     expect(ids("admin")).not.toContain("productos");
 
     const inventario = items("admin").find((item) => item.id === "inventario");
@@ -136,10 +145,19 @@ describe("filtrarItemsPorRol", () => {
 
     expect(inventario.icon).toBeDefined();
     expect(inventario.subItems[0]).toMatchObject({
+      id: "inventario-inicio",
+      title: "Inicio",
+      url: "/dashboard/inventario",
+    });
+    expect(inventario.subItems[1]).toMatchObject({
       id: "productos",
       title: "Productos y servicios",
       url: "/dashboard/productos",
+      addUrl: "/dashboard/productos/nuevo",
     });
+    expect(inventario.subItems.some((sub) => sub.id === "almacenes" || sub.id === "transferencias-inventario")).toBe(
+      false,
+    );
   });
 
   test("los subítems con pantalla de creación llevan addUrl para el botón +", () => {

@@ -184,10 +184,20 @@ export const sidebarItems: NavGroup[] = [
         roles: TODOS_LOS_ROLES,
         subItems: [
           {
+            id: "inventario-inicio",
+            title: "Inicio",
+            url: "/dashboard/inventario",
+          },
+          {
             id: "productos",
             title: "Productos y servicios",
             url: "/dashboard/productos",
             addUrl: "/dashboard/productos/nuevo",
+          },
+          {
+            id: "stock-bajo",
+            title: "Stock bajo",
+            url: "/dashboard/inventario/stock-bajo",
           },
           {
             id: "valor-inventario",
@@ -201,20 +211,9 @@ export const sidebarItems: NavGroup[] = [
             addUrl: "/dashboard/inventario/ajustes/nuevo",
           },
           {
-            id: "transferencias-inventario",
-            title: "Transferencias",
-            url: "/dashboard/inventario/transferencias",
-            addUrl: "/dashboard/inventario/transferencias/nueva",
-          },
-          {
             id: "listas-precios",
             title: "Listas de precios",
             url: "/dashboard/inventario/listas-precios",
-          },
-          {
-            id: "almacenes",
-            title: "Almacenes",
-            url: "/dashboard/inventario/almacenes",
           },
           {
             id: "categorias-productos",
