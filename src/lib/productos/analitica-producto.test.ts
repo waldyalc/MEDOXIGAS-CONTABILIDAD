@@ -1,0 +1,301 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  analizarProducto,
+  calcularCobertura,
+  calcularMargenReal,
+  calcularRitmoVentas,
+  construirEvolucionMargen,
+  construirRendimientoComercial,
+  construirResumenProveedores,
+  construirSerieProyeccion,
+} from "./analitica-producto";
+import type { FilaKardex, ResultadoKardex } from "./kardex";
+
+const HOY = "2026-11-30";
+
+function filaKardex({
+  tipo,
+  fecha,
+  entrada = 0,
+  salida = 0,
+  existencia,
+  costoUnitario = 390,
+  terceroId = "22222222-2222-4222-8222-222222222222",
+  terceroNombre = "Proveedor principal",
+}: {
+  tipo: "venta" | "compra";
+  fecha: string;
+  entrada?: number;
+  salida?: number;
+  existencia: number;
+  costoUnitario?: number;
+  terceroId?: string;
+  terceroNombre?: string;
+}): FilaKardex {
+  return {
+    tipo,
+    documentoId: `${tipo}-${fecha}-${entrada}-${salida}`,
+    numero: 1,
+    ncf: null,
+    fecha,
+    terceroId,
+    terceroNombre,
+    entrada,
+    salida,
+    costoUnitario,
+    existencia,
+  };
+}
+
+function kardex(filas: FilaKardex[], existenciaInicial = 0): ResultadoKardex {
+  return { existenciaInicial, filas };
+}
+
+describe("calcularMargenReal", () => {
+  it("calcula porcentaje y ganancia por unidad en centavos enteros", () => {
+    expect(calcularMargenReal({ precio: 650, costo: 390 })).toEqual({
+      precioCentavos: 65000,
+      costoCentavos: 39000,
+      gananciaCentavos: 26000,
+      porcentajeCentesimas: 4000,
+    });
+  });
+
+  it("conserva margen negativo y devuelve null si no hay precio base", () => {
+    expect(calcularMargenReal({ precio: 100, costo: 125 }).porcentajeCentesimas).toBe(-2500);
+    expect(calcularMargenReal({ precio: 0, costo: 125 }).porcentajeCentesimas).toBeNull();
+  });
+});
+
+describe("calcularRitmoVentas", () => {
+  it("excluye del denominador los días en que el kardex estuvo en cero", () => {
+    const ritmo = calcularRitmoVentas(
+      kardex([
+        filaKardex({ tipo: "compra", fecha: "2026-09-10", entrada: 100, existencia: 100 }),
+        filaKardex({ tipo: "venta", fecha: "2026-09-20", salida: 41, existencia: 59 }),
+      ]),
+      HOY,
+    );
+
+    expect(ritmo.ventasCentesimas).toBe(4100);
+    expect(ritmo.diasConStock).toBe(82);
+    expect(ritmo.ritmoDiarioCentesimas).toBe(50);
+    expect(ritmo.ventasDocumentos).toBe(1);
+    expect(ritmo.historiaSuficiente).toBe(false);
+  });
+
+  it("usa los noventa días completos cuando nunca estuvo en cero dentro de la ventana", () => {
+    const ritmo = calcularRitmoVentas(
+      kardex([filaKardex({ tipo: "venta", fecha: "2026-09-20", salida: 41, existencia: 59 })], 100),
+      HOY,
+    );
+
+    expect(ritmo.diasConStock).toBe(90);
+    expect(ritmo.ritmoDiarioCentesimas).toBe(46);
+  });
+
+  it("marca historia suficiente solo con al menos tres ventas y ritmo positivo", () => {
+    const ritmo = calcularRitmoVentas(
+      kardex(
+        [
+          filaKardex({ tipo: "venta", fecha: "2026-11-01", salida: 1, existencia: 97 }),
+          filaKardex({ tipo: "venta", fecha: "2026-11-05", salida: 1, existencia: 96 }),
+          filaKardex({ tipo: "venta", fecha: "2026-11-10", salida: 1, existencia: 95 }),
+        ],
+        98,
+      ),
+      HOY,
+    );
+
+    expect(ritmo.ventasDocumentos).toBe(3);
+    expect(ritmo.historiaSuficiente).toBe(true);
+  });
+});
+
+describe("calcularCobertura", () => {
+  it("calcula días al mínimo, días a cero, fechas y faltante al máximo", () => {
+    const cobertura = calcularCobertura({
+      cantidad: 59,
+      existencias: [
+        { almacen_id: "a", minimo: 4, maximo: 60 },
+        { almacen_id: "b", minimo: 5, maximo: 59 },
+      ],
+      ritmoDiarioCentesimas: 50,
+      hoy: HOY,
+    });
+
+    expect(cobertura.minimoTotal).toBe(9);
+    expect(cobertura.maximoTotal).toBe(119);
+    expect(cobertura.diasAlMinimoDecimas).toBe(1000);
+    expect(cobertura.diasAgotamientoDecimas).toBe(1180);
+    expect(cobertura.fechaMinimo).toBe("2027-03-10");
+    expect(cobertura.fechaAgotamiento).toBe("2027-03-28");
+    expect(cobertura.faltanteMaximoCentesimas).toBe(6000);
+  });
+
+  it("devuelve cero días cuando ya está en el mínimo o debajo", () => {
+    const cobertura = calcularCobertura({
+      cantidad: 8,
+      existencias: [{ almacen_id: "a", minimo: 8, maximo: 20 }],
+      ritmoDiarioCentesimas: 100,
+      hoy: HOY,
+    });
+
+    expect(cobertura.enOBajoMinimo).toBe(true);
+    expect(cobertura.diasAlMinimoDecimas).toBe(0);
+    expect(cobertura.fechaMinimo).toBe(HOY);
+  });
+});
+
+describe("estado dormido e historia insuficiente", () => {
+  it("detecta 90+ días sin venta y calcula el capital parado", () => {
+    const analisis = analizarProducto({
+      producto: { precio: 650, costo: 390, cantidad: 20, inventariable: true },
+      kardex: kardex([filaKardex({ tipo: "venta", fecha: "2026-08-15", salida: 1, existencia: 20 })], 21),
+      existencias: [{ almacen_id: "a", minimo: 1, maximo: 30 }],
+      hoy: HOY,
+    });
+
+    expect(analisis.ritmo.diasSinVenta).toBe(107);
+    expect(analisis.dormido).toBe(true);
+    expect(analisis.capitalParadoCentavos).toBe(780000);
+  });
+
+  it("usa la primera carga como cota cuando nunca ha vendido", () => {
+    const analisis = analizarProducto({
+      producto: { precio: 650, costo: 390, cantidad: 20, inventariable: true },
+      kardex: kardex([filaKardex({ tipo: "compra", fecha: "2026-08-01", entrada: 20, existencia: 20 })]),
+      existencias: [],
+      hoy: HOY,
+    });
+
+    expect(analisis.ritmo.ultimaVenta).toBeNull();
+    expect(analisis.ritmo.diasSinVenta).toBe(121);
+    expect(analisis.dormido).toBe(true);
+  });
+});
+
+describe("construirSerieProyeccion", () => {
+  const entrada = {
+    kardex: kardex(
+      [
+        filaKardex({ tipo: "venta", fecha: "2026-11-20", salida: 2, existencia: 10 }),
+        filaKardex({ tipo: "venta", fecha: "2026-11-25", salida: 2, existencia: 8 }),
+      ],
+      12,
+    ),
+    cantidadActual: 10,
+    ritmoDiarioCentesimas: 100,
+    minimoTotal: 2,
+    maximoTotal: 20,
+    hoy: HOY,
+    diasHistorial: 5,
+  };
+
+  it("une historial y proyección en la fecha actual sin inventar stock negativo", () => {
+    const serie = construirSerieProyeccion({ ...entrada, diasProyeccion: 14, escenario: "sin-pedir" });
+
+    expect(serie).toHaveLength(19);
+    const actual = serie.find((punto) => punto.fecha === HOY);
+    expect(actual?.historial).toBe(10);
+    expect(actual?.proyeccion).toBe(10);
+    expect(serie.at(-1)?.fecha).toBe("2026-12-14");
+    expect(serie.at(-1)?.proyeccion).toBe(0);
+    expect(serie.at(-1)?.minimo).toBe(2);
+  });
+
+  it("simula completar el máximo y medio máximo desde la existencia actual", () => {
+    const completo = construirSerieProyeccion({ ...entrada, diasProyeccion: 14, escenario: "completar-max" });
+    const medio = construirSerieProyeccion({ ...entrada, diasProyeccion: 14, escenario: "medio-max" });
+
+    expect(completo.find((punto) => punto.fecha === HOY)?.proyeccion).toBe(20);
+    expect(completo.at(-1)?.proyeccion).toBe(6);
+    expect(medio.find((punto) => punto.fecha === HOY)?.proyeccion).toBe(15);
+    expect(medio.at(-1)?.proyeccion).toBe(1);
+  });
+});
+
+describe("margen por compras y proveedores", () => {
+  const compras = [
+    filaKardex({
+      tipo: "compra",
+      fecha: "2026-10-01",
+      entrada: 10,
+      existencia: 10,
+      costoUnitario: 400,
+      terceroId: "p1",
+      terceroNombre: "Ferretería Norte",
+    }),
+    filaKardex({
+      tipo: "compra",
+      fecha: "2026-10-15",
+      entrada: 10,
+      existencia: 20,
+      costoUnitario: 390,
+      terceroId: "p2",
+      terceroNombre: "Importadora Sur",
+    }),
+    filaKardex({
+      tipo: "compra",
+      fecha: "2026-11-01",
+      entrada: 10,
+      existencia: 30,
+      costoUnitario: 410,
+      terceroId: "p1",
+      terceroNombre: "Ferretería Norte",
+    }),
+  ];
+
+  it("calcula la evolución del margen contra el precio actual sin ITBIS", () => {
+    const evolucion = construirEvolucionMargen(compras, 650);
+
+    expect(evolucion).toHaveLength(3);
+    expect(evolucion[0]?.costoCentavos).toBe(40000);
+    expect(evolucion[0]?.margenCentesimas).toBe(3846);
+    expect(evolucion[2]?.margenCentesimas).toBe(3692);
+  });
+
+  it("deja la compra más reciente por proveedor y marca el mejor costo vigente", () => {
+    const proveedores = construirResumenProveedores(compras, 650);
+
+    expect(proveedores).toHaveLength(2);
+    expect(proveedores[0]).toMatchObject({
+      terceroNombre: "Importadora Sur",
+      costoCentavos: 39000,
+      esMejorPrecio: true,
+    });
+    expect(proveedores[1]).toMatchObject({
+      terceroNombre: "Ferretería Norte",
+      fecha: "2026-11-01",
+      costoCentavos: 41000,
+      esMejorPrecio: false,
+    });
+  });
+});
+
+describe("construirRendimientoComercial", () => {
+  it("agrupa los últimos seis meses y estima ventas, ganancia y valor de inventario", () => {
+    const rendimiento = construirRendimientoComercial({
+      producto: { precio: 650, costo: 390, cantidad: 10, inventariable: true },
+      filas: [
+        filaKardex({ tipo: "venta", fecha: "2026-07-10", salida: 2, existencia: 18, costoUnitario: 390 }),
+        filaKardex({ tipo: "venta", fecha: "2026-10-20", salida: 3, existencia: 15, costoUnitario: 390 }),
+        filaKardex({ tipo: "venta", fecha: "2026-11-10", salida: 2, existencia: 13, costoUnitario: 390 }),
+        filaKardex({ tipo: "venta", fecha: "2026-11-12", salida: 1.5, existencia: 11.5, costoUnitario: 390 }),
+      ],
+      hoy: HOY,
+    });
+
+    expect(rendimiento.meses).toHaveLength(6);
+    expect(rendimiento.meses[0]?.clave).toBe("2026-06");
+    expect(rendimiento.meses.find((mes) => mes.clave === "2026-07")?.cantidad).toBe(2);
+    expect(rendimiento.meses.find((mes) => mes.clave === "2026-11")?.cantidad).toBe(3.5);
+    expect(rendimiento.facturado30Centavos).toBe(227500);
+    expect(rendimiento.ganancia30Centavos).toBe(91000);
+    expect(rendimiento.unidades30).toBe(3.5);
+    expect(rendimiento.ultimaVenta).toBe("2026-11-12");
+    expect(rendimiento.diasUltimaVenta).toBe(18);
+    expect(rendimiento.valorInventarioCentavos).toBe(390000);
+  });
+});
