@@ -50,14 +50,14 @@ Waldy reporta errores conforme los ve. Tu trabajo es **canalizarlos sin saturar 
    - Lanza un subagente **Verifier** (`role: "review"`, **SWE-2.1 Max** en contexto fresco, usando `.agents/agents/verifier.md`) o, si el cambio es trivial (<30 líneas), ejecuta tú mismo la verificación completa leyendo el diff íntegro y corriendo `pnpm typecheck && pnpm check && pnpm test`.
    - El Verifier revisa `git diff --stat`, `package.json`, migraciones/RLS, rutas:líneas, candados y corre los tests reales, devolviendo **`[accepted]`** o **`[rejected]`**.
    - Si devuelve `[rejected]`, corrige (tú mismo si son ajustes chicos; nuevo delegate si es grande) y vuelve a verificar.
-6. **Integrar en `feat/pos-alegra-exacto` (el preview único del VPS).**
-   - Merge limpio a `feat/pos-alegra-exacto` (sin tocar `main`).
+6. **Integrar en `develop` (el preview único del VPS).**
+   - Merge limpio a `develop` (sin tocar `main`).
    - Tras cerrar la ola: `pnpm typecheck && pnpm check && pnpm test && pnpm build` → `systemctl restart medoxigas-preview` → comprobar `HTTP 200` en `http://127.0.0.1:3010`.
    - Si hubo cambios de UI: correr `pnpm captura --ruta <ruta> --salida /root/referencias/capturas-terminadas/<fecha>-<tema> --base http://localhost:3010` y entregarle las capturas a Waldy (la aprobación visual es de Waldy).
 7. **Podar worktrees y ramas de la ola.**
    - `git worktree remove <ruta>` + `git branch -d <rama>` + `git fetch --prune`. Revisa con `git worktree list` y `scripts/limpieza-disco.sh`.
 8. **Auditoría pre-`main` (antes de pedir deploy a producción).**
-   - Antes de pedir a Waldy el OK para subir a `main`, lanza un subagente **Auditor pre-`main`** de solo lectura en **Gemini 4 Neon High** (`antigravity` / `gemini-4-neon`, `{ "thought_level": "high" }`, `role: "review"`) sobre todo el diff `origin/main...feat/pos-alegra-exacto`.
+   - Antes de pedir a Waldy el OK para subir a `main`, lanza un subagente **Auditor pre-`main`** de solo lectura en **Gemini 4 Neon High** (`antigravity` / `gemini-4-neon`, `{ "thought_level": "high" }`, `role: "review"`) sobre todo el diff `origin/main...develop`.
    - Debe dejar el informe en `docs/revisiones/AAAAMMDD-<bloque>.md` y emitir `[accepted]`. Sin informe no se pide merge a `main`.
 9. **Integración a `main` (solo con OK de Waldy).**
    - Con PR: usa herramientas MCP `pull_request_*` (no heredocs de Bash) y confirma `ci`, `db`, `scan` y `e2e` en `success` sobre el `headSha` actual con `pull_request_read`.
@@ -70,7 +70,7 @@ Waldy reporta errores conforme los ve. Tu trabajo es **canalizarlos sin saturar 
 ### A. Brief de Worker (`SWE-2.1 Max`, `isolation: "worktree"`)
 
 ```text
-Eres un subagente EJECUTOR en tu propio worktree de /root/MEDOXIGAS-CONTABILIDAD.
+Eres un subagente EJECUTOR en tu propio worktree de /root/OXYMAT-FERRETERIA-ERP.
 Haz el trabajo tú mismo; NO lances subagentes y NO leas docs/ORQUESTADOR.md.
 
 ## Objetivo
@@ -138,7 +138,7 @@ Empieza con `[accepted]` o `[rejected]`, pega las últimas 15 líneas reales de 
 ## Checklist de cierre de bloque
 
 - [ ] Cada rama pasó el Verifier (`[accepted]`) sin sorpresas en `package.json` ni archivos fuera de ownership.
-- [ ] `pnpm typecheck`, `pnpm check`, `pnpm test` y `pnpm build` en verde en `feat/pos-alegra-exacto`.
+- [ ] `pnpm typecheck`, `pnpm check`, `pnpm test` y `pnpm build` en verde en `develop`.
 - [ ] `medoxigas-preview.service` reiniciado y respondiendo `200` + capturas entregadas a Waldy (si hubo UI).
 - [ ] Si va a `main`: informe del Auditor pre-`main` (Gemini 4 Neon High) en `docs/revisiones/` + OK de Waldy.
 - [ ] `HANDOFF.md` actualizado (manteniéndolo compacto; archivar bloques viejos en `docs/handoff-archivo/`).

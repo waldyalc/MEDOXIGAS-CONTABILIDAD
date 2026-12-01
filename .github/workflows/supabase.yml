@@ -8,7 +8,7 @@ on:
       - "src/lib/supabase/types.ts"
       - ".github/workflows/supabase.yml"
   pull_request:
-    branches: ["main", "feat/pos-alegra-exacto"]
+    branches: ["main", "develop"]
     paths:
       - "supabase/**"
       - "src/lib/supabase/types.ts"

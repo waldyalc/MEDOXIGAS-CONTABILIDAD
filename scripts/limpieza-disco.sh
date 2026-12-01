@@ -8,12 +8,12 @@
 #   4) extras: /tmp/opencode, worktrees sin rama (detached), store de pnpm
 #
 # El borrado automático por cron queda APAGADO hasta el OK de Waldy.
-# Uso: scripts/limpieza-disco.sh [rama-base]   (defecto: feat/pos-alegra-exacto)
+# Uso: scripts/limpieza-disco.sh [rama-base]   (defecto: develop)
 
 set -uo pipefail
 
-REPO="${REPO:-/root/MEDOXIGAS-CONTABILIDAD}"
-BASE="${1:-feat/pos-alegra-exacto}"
+REPO="${REPO:-/root/OXYMAT-FERRETERIA-ERP}"
+BASE="${1:-develop}"
 DIAS_NEXT="${DIAS_NEXT:-3}"
 DIAS_CAPTURAS="${DIAS_CAPTURAS:-7}"
 

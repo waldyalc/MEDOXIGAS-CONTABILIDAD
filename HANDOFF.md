@@ -1,4 +1,4 @@
-# Handoff — Medoxigas Contabilidad
+# Handoff — OXYMAT Ferretería ERP
 
 > **Archivo vivo y compacto** (máx. ~100 líneas; solo bloque activo y estado actual).
 > Histórico anterior al 26-11-2026 archivado en [docs/handoff-archivo/2026-11-26-historico.md](docs/handoff-archivo/2026-11-26-historico.md).
@@ -7,8 +7,9 @@
 
 ## Estado del repo y entornos (01-12-2026)
 
-- **Producción Vercel (`main`):** `https://ferreteria.medoxigas.com` (y `https://medoxigas-contabilidad.vercel.app`). Incluye `0a6058f` (`canonizarRutaReceptorEcf`, fix `ERR-016`) y está sincronizado en `feat/pos-alegra-exacto` mediante `f854d89`.
-- **Preview único del VPS (`feat/pos-alegra-exacto`):** `https://medoxigas-agentes.tail25e53a.ts.net` (`medoxigas-preview.service`, puerto `3010`).
+- **Repositorio activo:** `waldyalc/OXYMAT-FERRETERIA-ERP` (renombrado desde `MEDOXIGAS-CONTABILIDAD` para evolucionar hacia ERP completo; respaldo privado completo en `waldyalc/MEDOXIGAS-CONTABILIDAD-BACKUP` hasta `3dd86d2`).
+- **Producción Vercel (`main`):** `https://ferreteria.medoxigas.com` (y `https://medoxigas-contabilidad.vercel.app`). Sincronizado con el cierre del candado duro e-CF (`3dd86d2`).
+- **Preview único del VPS (`develop`):** `https://medoxigas-agentes.tail25e53a.ts.net` (`medoxigas-preview.service`, puerto `3010`, `/root/OXYMAT-FERRETERIA-ERP`). La rama histórica `feat/pos-alegra-exacto` quedó cerrada y sustituida por `develop`.
 - **Supabase producción (`ljfdhrnvlsfaweuvnqxz`):** migraciones e-CF aplicadas; certificado `.p12` de OXYMAT cifrado en `ecf_config`; Pasos 2–4 persistidos en `ecf_envios` (`certecf`). No hay valores de secretos en este archivo.
 - **Variables receptoras OXYMAT en Vercel Production:** configuradas como secretos de plataforma tras `ERR-015`. Nunca imprimir ni copiar valores.
 

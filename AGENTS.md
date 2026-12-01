@@ -8,16 +8,16 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
-# AGENTS.md — Medoxigas Contabilidad
+# AGENTS.md — OXYMAT Ferretería ERP
 
-Sistema de **contabilidad, POS y facturación** propio de **MEDOXIGAS ALC, SRL** (y piloto **OXYMAT, SRL**), República Dominicana. Dueño: Waldy Alcántara.
+Sistema **ERP completo** (inventario, compras, ventas, POS, nómina RD y contabilidad) propio de **OXYMAT, SRL** y **MEDOXIGAS ALC, SRL**, República Dominicana. Dueño: Waldy Alcántara.
 
 - **Diseño (ley):** **copia exacta de Alegra** (`docs/alegra/ALEGRA.md`, `docs/DESIGN.md`, `docs/plantilla-diseno.md`) en estructura, ritmo y comportamiento — pero **sin copiar el verde teal ni la marca de Alegra**: todo acento sale del color global de marca (`--brand-primary: #1e56c7` en `src/lib/marca.ts` / `globals.css`; `--pos-*` derivados en POS; iconos Tabler; logo siempre Medoxigas). Exports crudos SingleFile viven **fuera del repo** en `/root/alegra-refs/` (nunca se commitean).
 - **Stack:** Next.js 16, React 19, Supabase (`@supabase/ssr`), shadcn/ui + Base UI + Tailwind 4, Biome, Vitest, Playwright, pnpm, Vercel.
 - **Base de datos:** Supabase `ljfdhrnvlsfaweuvnqxz` (`ca-central-1`, **producción**). Roles en `perfiles`: `admin`, `contador`, `lector`. Fiscal RD: DGII (e-CF / NCF, 606, 607, 608).
-- **Repo y ramas:** `waldyalc/MEDOXIGAS-CONTABILIDAD`.
-  - `main` → producción en Vercel (`https://medoxigas-contabilidad.vercel.app`). **Nada entra a `main` sin OK de Waldy + auditoría pre-`main`.**
-  - `feat/pos-alegra-exacto` → rama consolidada del **único preview oficial del VPS**: `https://medoxigas-agentes.tail25e53a.ts.net` (`medoxigas-preview.service`, puerto `3010`).
+- **Repo y ramas:** `waldyalc/OXYMAT-FERRETERIA-ERP` (respaldo histórico en `waldyalc/MEDOXIGAS-CONTABILIDAD-BACKUP`).
+  - `main` → producción en Vercel (`https://ferreteria.medoxigas.com` / `https://medoxigas-contabilidad.vercel.app`). **Nada entra a `main` sin OK de Waldy + auditoría pre-`main`.**
+  - `develop` → rama consolidada del **único preview oficial del VPS**: `https://medoxigas-agentes.tail25e53a.ts.net` (`medoxigas-preview.service`, puerto `3010`, carpeta `/root/OXYMAT-FERRETERIA-ERP`).
 
 ---
 
@@ -112,10 +112,10 @@ Tienes `gemini-api` instalado en `/usr/local/bin/gemini-api` (autenticado por AP
 - El envío saliente está bloqueado en duro por servidor salvo `ECF_EMISION_HABILITADA=ACTIVA` (apagada/ausente por defecto) y por el candado `src/lib/ecf/candado-emision.test.ts`.
 - Ningún agente puede activar, probar, habilitar ni reconectar e-CF salvo orden explícita de Waldy. La prohibición exacta también está en la sección **Never** y en `docs/candados.md`.
 
-## Preview único en el VPS (`feat/pos-alegra-exacto`)
+## Preview único en el VPS (`develop`)
 
 - Enlace permanente único para Waldy: **https://medoxigas-agentes.tail25e53a.ts.net** (Tailscale, servicio `medoxigas-preview.service`, puerto `3010`, lectura con usuarios ZZTEST de `.env.pruebas`).
-- Flujo tras integrar una ola en `feat/pos-alegra-exacto`: `pnpm build` → `systemctl restart medoxigas-preview` → verificar HTTP 200 → tomar capturas en `/root/referencias/capturas-terminadas/`.
+- Flujo tras integrar una ola en `develop`: `pnpm build` → `systemctl restart medoxigas-preview` → verificar HTTP 200 → tomar capturas en `/root/referencias/capturas-terminadas/`.
 - Nunca levantes dev servers en el puerto `3010` ni mates `medoxigas-preview.service`. Puertos `3011+` son solo internos de worktrees y nunca se le pasan a Waldy.
 
 ## Done means (criterio de terminado)
