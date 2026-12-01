@@ -510,7 +510,12 @@ export function InformacionGeneral({
     <div className="flex flex-col gap-6">
       {producto.inventariable ? (
         <>
-          <ProyeccionStock analisis={analisis} kardex={ficha.kardex} cantidadActual={producto.cantidad} />
+          <ProyeccionStock
+            analisis={analisis}
+            kardex={ficha.kardex}
+            movimientosInventario={ficha.movimientosInventario}
+            cantidadActual={producto.cantidad}
+          />
           <MargenProveedores analisis={analisis} />
           <RendimientoProducto analisis={analisis} inventariable={producto.inventariable} />
           <ExistenciasInventario

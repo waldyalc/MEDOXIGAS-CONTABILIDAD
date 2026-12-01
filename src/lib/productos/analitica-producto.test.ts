@@ -10,6 +10,7 @@ import {
   construirResumenProveedores,
   construirSerieProyeccion,
 } from "./analitica-producto";
+import { type MovimientoInventarioFicha, normalizarCantidadBase, normalizarCostoUnitarioBase } from "./ficha";
 import type { FilaKardex, ResultadoKardex } from "./kardex";
 
 const HOY = "2026-11-30";
@@ -297,5 +298,114 @@ describe("construirRendimientoComercial", () => {
     expect(rendimiento.ultimaVenta).toBe("2026-11-12");
     expect(rendimiento.diasUltimaVenta).toBe(18);
     expect(rendimiento.valorInventarioCentavos).toBe(390000);
+  });
+});
+
+describe("normalización a unidad base e historial real de movimientos", () => {
+  it("convierte cantidades y costos de presentaciones (factor_base != 1) a unidad base", () => {
+    // 2 sacos de 50 lb a RD$ 25,000 por saco = 100 lb a RD$ 500 por lb
+    expect(normalizarCantidadBase(2, 50)).toBe(100);
+    expect(normalizarCostoUnitarioBase(25000, 2, 50)).toBe(500);
+    // factor 1 conserva exactitud en centavos
+    expect(normalizarCantidadBase(3.5, 1)).toBe(3.5);
+    expect(normalizarCostoUnitarioBase(422.4, 3.5, 1)).toBe(422.4);
+  });
+
+  it("usa movimientos_inventario reales (ajustes, devoluciones y ventas) en el ritmo y la proyección", () => {
+    const movimientos: MovimientoInventarioFicha[] = [
+      {
+        fecha: "2026-11-20",
+        creadoEn: "2026-11-20T08:00:00Z",
+        tipo: "entrada",
+        origenTipo: "ajuste_inventario",
+        cantidad: 100,
+        cantidadAntes: 0,
+        cantidadDespues: 100,
+        costoUnitario: 390,
+        esRecosteo: false,
+      },
+      {
+        fecha: "2026-11-21",
+        creadoEn: "2026-11-21T10:00:00Z",
+        tipo: "salida",
+        origenTipo: "factura",
+        cantidad: 30,
+        cantidadAntes: 100,
+        cantidadDespues: 70,
+        costoUnitario: 390,
+        esRecosteo: false,
+      },
+      {
+        fecha: "2026-11-22",
+        creadoEn: "2026-11-22T11:00:00Z",
+        tipo: "entrada",
+        origenTipo: "nota_credito_venta",
+        cantidad: 10,
+        cantidadAntes: 70,
+        cantidadDespues: 80,
+        costoUnitario: 390,
+        esRecosteo: false,
+      },
+      {
+        fecha: "2026-11-25",
+        creadoEn: "2026-11-25T15:00:00Z",
+        tipo: "salida",
+        origenTipo: "factura",
+        cantidad: 20,
+        cantidadAntes: 80,
+        cantidadDespues: 60,
+        costoUnitario: 390,
+        esRecosteo: false,
+      },
+      {
+        fecha: "2026-11-28",
+        creadoEn: "2026-11-28T16:00:00Z",
+        tipo: "salida",
+        origenTipo: "factura",
+        cantidad: 10,
+        cantidadAntes: 60,
+        cantidadDespues: 50,
+        costoUnitario: 390,
+        esRecosteo: false,
+      },
+      // Recosteo no altera existencias ni ritmo
+      {
+        fecha: "2026-11-29",
+        creadoEn: "2026-11-29T10:00:00Z",
+        tipo: "recosteo",
+        origenTipo: "recosteo_inventario",
+        cantidad: 0,
+        cantidadAntes: 50,
+        cantidadDespues: 50,
+        costoUnitario: 400,
+        esRecosteo: true,
+      },
+    ];
+
+    const kardexVacio: ResultadoKardex = { existenciaInicial: 0, filas: [] };
+    const ritmo = calcularRitmoVentas(kardexVacio, HOY, movimientos);
+
+    // 11 días con stock (del 20 nov al 30 nov inclusive); ventas netas = 30 + 20 + 10 - 10 (nota crédito) = 50
+    expect(ritmo.diasConStock).toBe(11);
+    expect(ritmo.ventasCentesimas).toBe(5000);
+    expect(ritmo.ventasDocumentos).toBe(3);
+    expect(ritmo.historiaSuficiente).toBe(true);
+    expect(ritmo.ultimaVenta).toBe("2026-11-28");
+
+    const serie = construirSerieProyeccion({
+      kardex: kardexVacio,
+      movimientosInventario: movimientos,
+      cantidadActual: 50,
+      ritmoDiarioCentesimas: ritmo.ritmoDiarioCentesimas,
+      minimoTotal: 20,
+      maximoTotal: 100,
+      hoy: HOY,
+      diasProyeccion: 14,
+      diasHistorial: 11,
+      escenario: "sin-pedir",
+    });
+
+    const punto22 = serie.find((punto) => punto.fecha === "2026-11-22");
+    expect(punto22?.historial).toBe(80);
   });
 });

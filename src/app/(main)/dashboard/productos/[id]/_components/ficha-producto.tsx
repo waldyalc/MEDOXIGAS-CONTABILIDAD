@@ -251,7 +251,7 @@ export function FichaProducto({
   readonly unidadesMedida: readonly UnidadMedida[];
   readonly componentesCombo: readonly ComponenteCombo[];
 }) {
-  const { producto, facturasVenta, facturasCompra, cotizaciones, conduces, kardex } = ficha;
+  const { producto, facturasVenta, facturasCompra, cotizaciones, conduces, kardex, movimientosInventario } = ficha;
   const [pestana, setPestana] = useState<PestanaProducto>("resumen");
   const [estadoVentas, setEstadoVentas] = useState("todos");
   const [estadoCompras, setEstadoCompras] = useState("todos");
@@ -259,7 +259,10 @@ export function FichaProducto({
   const opcionesVentas = opcionesEstado(facturasVenta, "venta");
   const opcionesCompras = opcionesEstado(facturasCompra, "compra");
   const verHistorial = () => setPestana("kardex");
-  const analisis = useMemo(() => analizarProducto({ producto, kardex, existencias }), [existencias, kardex, producto]);
+  const analisis = useMemo(
+    () => analizarProducto({ producto, kardex, movimientosInventario, existencias }),
+    [existencias, kardex, movimientosInventario, producto],
+  );
 
   const pestanas: { valor: PestanaProducto; etiqueta: string; icono: ReactNode }[] = [
     { valor: "resumen", etiqueta: "Resumen e inventario", icono: <Info className="size-4" /> },

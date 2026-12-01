@@ -11,6 +11,9 @@ import {
   type DocumentoComercialFicha,
   type DocumentoFicha,
   type FichaProducto,
+  type MovimientoInventarioFicha,
+  normalizarCantidadBase,
+  normalizarCostoUnitarioBase,
   type PrecioListaFicha,
   type ProductoFicha,
   resolverCuentasFicha,
@@ -57,13 +60,27 @@ interface PrecioProductoFila {
 interface LineaVentaFila {
   factura_id: string;
   cantidad: number;
+  factor_base: number;
   costo_unitario: number;
 }
 
 interface LineaCompraFila {
   factura_proveedor_id: string;
   cantidad: number;
+  factor_base: number;
   costo: number;
+}
+
+interface MovimientoInventarioFila {
+  fecha: string;
+  creado_en: string;
+  tipo: string;
+  origen_tipo: string;
+  cantidad: number;
+  cantidad_antes: number;
+  cantidad_despues: number;
+  costo_unitario: number;
+  es_recosteo: boolean;
 }
 
 interface LineaVentaJoin extends LineaVentaFila {
@@ -176,6 +193,9 @@ function movimientosDeVentas(
     const factura = porId.get(linea.factura_id);
     if (!factura) continue;
 
+    const factor = aNumero(linea.factor_base) || 1;
+    const cantidadLinea = aNumero(linea.cantidad);
+
     movimientos.push({
       tipo: "venta",
       documentoId: factura.id,
@@ -185,8 +205,8 @@ function movimientosDeVentas(
       creadoEn: factura.creado_en,
       terceroId: factura.contacto_id,
       terceroNombre: factura.contactos?.nombre ?? "—",
-      cantidad: linea.cantidad,
-      costoUnitario: linea.costo_unitario,
+      cantidad: normalizarCantidadBase(cantidadLinea, factor),
+      costoUnitario: normalizarCostoUnitarioBase(aNumero(linea.costo_unitario), cantidadLinea, factor),
     });
   }
 
@@ -204,6 +224,9 @@ function movimientosDeCompras(
     const factura = porId.get(linea.factura_proveedor_id);
     if (!factura) continue;
 
+    const factor = aNumero(linea.factor_base) || 1;
+    const cantidadLinea = aNumero(linea.cantidad);
+
     movimientos.push({
       tipo: "compra",
       documentoId: factura.id,
@@ -213,8 +236,8 @@ function movimientosDeCompras(
       creadoEn: factura.creado_en,
       terceroId: factura.contacto_id,
       terceroNombre: factura.contactos?.nombre ?? "—",
-      cantidad: linea.cantidad,
-      costoUnitario: linea.costo,
+      cantidad: normalizarCantidadBase(cantidadLinea, factor),
+      costoUnitario: normalizarCostoUnitarioBase(aNumero(linea.costo), cantidadLinea, factor),
     });
   }
 
@@ -245,6 +268,7 @@ export async function obtenerFichaProducto(id: string): Promise<FichaProducto | 
     lineasCompra,
     lineasCotizacion,
     lineasRemision,
+    movimientosInvRes,
     existenciasRes,
     listasPreciosRes,
     preciosProductoRes,
@@ -254,7 +278,7 @@ export async function obtenerFichaProducto(id: string): Promise<FichaProducto | 
     paginarConsulta((inicio, fin) =>
       supabase
         .from("factura_lineas")
-        .select(`factura_id, cantidad, costo_unitario, facturas!inner(${CAMPOS_FACTURA})`)
+        .select(`factura_id, cantidad, factor_base, costo_unitario, facturas!inner(${CAMPOS_FACTURA})`)
         .eq("producto_id", id)
         .neq("facturas.estado", "anulada")
         .order("id")
@@ -264,7 +288,7 @@ export async function obtenerFichaProducto(id: string): Promise<FichaProducto | 
     paginarConsulta((inicio, fin) =>
       supabase
         .from("facturas_proveedor_lineas")
-        .select(`factura_proveedor_id, cantidad, costo, facturas_proveedor!inner(${CAMPOS_FACTURA})`)
+        .select(`factura_proveedor_id, cantidad, factor_base, costo, facturas_proveedor!inner(${CAMPOS_FACTURA})`)
         .eq("producto_id", id)
         .neq("facturas_proveedor.estado", "anulada")
         .order("id")
@@ -288,6 +312,19 @@ export async function obtenerFichaProducto(id: string): Promise<FichaProducto | 
         .order("id")
         .range(inicio, fin)
         .returns<LineaRemisionJoin[]>(),
+    ),
+    paginarConsulta((inicio, fin) =>
+      supabase
+        .from("movimientos_inventario")
+        .select(
+          "fecha, creado_en, tipo, origen_tipo, cantidad, cantidad_antes, cantidad_despues, costo_unitario, es_recosteo",
+        )
+        .eq("producto_id", id)
+        .order("fecha")
+        .order("creado_en")
+        .order("id")
+        .range(inicio, fin)
+        .returns<MovimientoInventarioFila[]>(),
     ),
     supabase
       .from("existencias")
@@ -319,6 +356,7 @@ export async function obtenerFichaProducto(id: string): Promise<FichaProducto | 
   if (lineasCompra.error) throw new Error(lineasCompra.error.message);
   if (lineasCotizacion.error) throw new Error(lineasCotizacion.error.message);
   if (lineasRemision.error) throw new Error(lineasRemision.error.message);
+  if (movimientosInvRes.error) throw new Error(movimientosInvRes.error.message);
   if (existenciasRes.error) throw new Error(existenciasRes.error.message);
   if (listasPreciosRes.error) throw new Error(listasPreciosRes.error.message);
   if (preciosProductoRes.error) throw new Error(preciosProductoRes.error.message);
@@ -405,6 +443,18 @@ export async function obtenerFichaProducto(id: string): Promise<FichaProducto | 
       ? [...movimientosDeVentas(ventasData, facturasVentaDb), ...movimientosDeCompras(comprasData, facturasCompraDb)]
       : [];
 
+  const movimientosInventario: MovimientoInventarioFicha[] = (movimientosInvRes.data ?? []).map((fila) => ({
+    fecha: fila.fecha,
+    creadoEn: fila.creado_en,
+    tipo: fila.tipo,
+    origenTipo: fila.origen_tipo,
+    cantidad: aNumero(fila.cantidad),
+    cantidadAntes: aNumero(fila.cantidad_antes),
+    cantidadDespues: aNumero(fila.cantidad_despues),
+    costoUnitario: aNumero(fila.costo_unitario),
+    esRecosteo: fila.es_recosteo,
+  }));
+
   return {
     producto: productoFicha,
     cuentas: cuentasFicha,
@@ -414,6 +464,7 @@ export async function obtenerFichaProducto(id: string): Promise<FichaProducto | 
     conduces: conducesDb,
     existencias,
     kardex: construirKardex(productoFicha.inventariable ? productoFicha.cantidad : 0, movimientos),
+    movimientosInventario,
     adjuntos: adjuntosRes.data ?? [],
   };
 }

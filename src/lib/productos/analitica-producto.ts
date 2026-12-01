@@ -1,6 +1,7 @@
 import { centavosAValor, valorACentavos } from "@/lib/facturacion/calculo";
 import { hoyRD } from "@/lib/facturacion/formato";
 
+import type { MovimientoInventarioFicha } from "./ficha";
 import type { FilaKardex, ResultadoKardex } from "./kardex";
 
 export const DIAS_HISTORIA_VELOCIDAD = 90;
@@ -117,6 +118,7 @@ export interface AnaliticaProducto {
 
 interface MovimientoDia {
   ventasCentesimas: number;
+  devolucionesCentesimas?: number;
   comprasCentesimas: number;
   existenciaFinCentesimas: number;
 }
@@ -124,6 +126,7 @@ interface MovimientoDia {
 interface DiaInventario {
   fecha: string;
   ventasCentesimas: number;
+  devolucionesCentesimas?: number;
   comprasCentesimas: number;
   existenciaInicioCentesimas: number;
   existenciaFinCentesimas: number;
@@ -210,7 +213,94 @@ function existenciaAlInicio(kardex: ResultadoKardex, filas: readonly FilaKardex[
   return existencia;
 }
 
-function construirDiasInventario(kardex: ResultadoKardex, inicio: string, hoy: string): DiaInventario[] {
+function movimientosRealesOrdenados(movimientos: readonly MovimientoInventarioFicha[]): MovimientoInventarioFicha[] {
+  return movimientos
+    .filter((mov) => !mov.esRecosteo && esFechaValida(mov.fecha))
+    .sort((a, b) => a.fecha.localeCompare(b.fecha) || a.creadoEn.localeCompare(b.creadoEn));
+}
+
+function agruparMovimientosPorDia(reales: readonly MovimientoInventarioFicha[]): Map<string, MovimientoDia> {
+  const porDia = new Map<string, MovimientoDia>();
+
+  for (const mov of reales) {
+    const fecha = mov.fecha.slice(0, 10);
+    const actual = porDia.get(fecha) ?? {
+      ventasCentesimas: 0,
+      devolucionesCentesimas: 0,
+      comprasCentesimas: 0,
+      existenciaFinCentesimas: 0,
+    };
+
+    const cant = cantidadACentesimas(Math.abs(mov.cantidad));
+    if (mov.origenTipo === "factura" && mov.tipo === "salida") {
+      actual.ventasCentesimas += cant;
+    } else if (mov.origenTipo === "nota_credito_venta" && mov.tipo === "entrada") {
+      actual.devolucionesCentesimas = (actual.devolucionesCentesimas ?? 0) + cant;
+    }
+    if (mov.tipo === "entrada" && cant > 0) actual.comprasCentesimas += cant;
+    actual.existenciaFinCentesimas = cantidadACentesimas(mov.cantidadDespues);
+    porDia.set(fecha, actual);
+  }
+
+  return porDia;
+}
+
+function existenciaInicialMovimientos(reales: readonly MovimientoInventarioFicha[], inicio: string): number {
+  let existencia = 0;
+  let encontroAnterior = false;
+
+  for (const mov of reales) {
+    if (mov.fecha.slice(0, 10) >= inicio) {
+      if (!encontroAnterior) existencia = cantidadACentesimas(mov.cantidadAntes);
+      break;
+    }
+    existencia = cantidadACentesimas(mov.cantidadDespues);
+    encontroAnterior = true;
+  }
+
+  return existencia;
+}
+
+function construirDiasDesdeMovimientos(
+  movimientos: readonly MovimientoInventarioFicha[],
+  inicio: string,
+  hoy: string,
+): DiaInventario[] {
+  const reales = movimientosRealesOrdenados(movimientos);
+  const porDia = agruparMovimientosPorDia(reales);
+  let existencia = existenciaInicialMovimientos(reales, inicio);
+
+  const dias: DiaInventario[] = [];
+  for (let fecha = inicio; fecha <= hoy; fecha = sumarDias(fecha, 1)) {
+    const movimiento = porDia.get(fecha);
+    const inicioDia = existencia;
+    const entradasCentesimas = movimiento?.comprasCentesimas ?? 0;
+
+    if (movimiento) existencia = movimiento.existenciaFinCentesimas;
+
+    dias.push({
+      fecha,
+      ventasCentesimas: movimiento?.ventasCentesimas ?? 0,
+      devolucionesCentesimas: movimiento?.devolucionesCentesimas ?? 0,
+      comprasCentesimas: entradasCentesimas,
+      existenciaInicioCentesimas: inicioDia,
+      existenciaFinCentesimas: existencia,
+      disponible: inicioDia > 0 || entradasCentesimas > 0,
+    });
+  }
+
+  return dias;
+}
+
+function construirDiasInventario(
+  kardex: ResultadoKardex,
+  inicio: string,
+  hoy: string,
+  movimientosInventario?: readonly MovimientoInventarioFicha[],
+): DiaInventario[] {
+  const reales = movimientosInventario ? movimientosRealesOrdenados(movimientosInventario) : [];
+  if (reales.length > 0) return construirDiasDesdeMovimientos(reales, inicio, hoy);
+
   const filas = filasOrdenadas(kardex.filas);
   const movimientos = agruparPorDia(filas);
   const dias: DiaInventario[] = [];
@@ -236,20 +326,30 @@ function construirDiasInventario(kardex: ResultadoKardex, inicio: string, hoy: s
   return dias;
 }
 
-export function calcularRitmoVentas(kardex: ResultadoKardex, hoy = hoyRD()): RitmoVentasProducto {
+export function calcularRitmoVentas(
+  kardex: ResultadoKardex,
+  hoy = hoyRD(),
+  movimientosInventario?: readonly MovimientoInventarioFicha[],
+): RitmoVentasProducto {
   const inicio = sumarDias(hoy, -(DIAS_HISTORIA_VELOCIDAD - 1));
-  const dias = construirDiasInventario(kardex, inicio, hoy);
+  const dias = construirDiasInventario(kardex, inicio, hoy, movimientosInventario);
   const filas = filasOrdenadas(kardex.filas);
   const ventas = filas.filter((fila) => fila.tipo === "venta");
-  const ultimaVenta = ventas.at(-1)?.fecha.slice(0, 10) ?? null;
-  const primeraFecha = filas[0]?.fecha.slice(0, 10) ?? null;
+  const reales = movimientosInventario ? movimientosRealesOrdenados(movimientosInventario) : [];
+  const ventasReales = reales.filter((mov) => mov.origenTipo === "factura" && mov.tipo === "salida");
+  const ultimaVenta = ventasReales.at(-1)?.fecha.slice(0, 10) ?? ventas.at(-1)?.fecha.slice(0, 10) ?? null;
+  const primeraFecha = reales[0]?.fecha.slice(0, 10) ?? filas[0]?.fecha.slice(0, 10) ?? null;
+  const ventasDocumentos = ventas.length > 0 ? ventas.length : ventasReales.length;
 
-  let ventasCentesimas = 0;
+  let ventasBrutasCentesimas = 0;
+  let devolucionesCentesimas = 0;
   let diasConStock = 0;
   for (const dia of dias) {
-    ventasCentesimas += dia.ventasCentesimas;
+    ventasBrutasCentesimas += dia.ventasCentesimas;
+    devolucionesCentesimas += dia.devolucionesCentesimas ?? 0;
     if (dia.disponible) diasConStock += 1;
   }
+  const ventasCentesimas = Math.max(0, ventasBrutasCentesimas - devolucionesCentesimas);
 
   const ritmoDiarioCentesimas = diasConStock > 0 ? Math.round(ventasCentesimas / diasConStock) : 0;
   const referenciaSinVenta = ultimaVenta ?? primeraFecha;
@@ -259,10 +359,10 @@ export function calcularRitmoVentas(kardex: ResultadoKardex, hoy = hoyRD()): Rit
     ventasCentesimas,
     diasConStock,
     ritmoDiarioCentesimas,
-    ventasDocumentos: ventas.length,
+    ventasDocumentos,
     ultimaVenta,
     diasSinVenta,
-    historiaSuficiente: ventas.length >= VENTAS_MINIMAS_PROYECCION && ritmoDiarioCentesimas > 0,
+    historiaSuficiente: ventasDocumentos >= VENTAS_MINIMAS_PROYECCION && ritmoDiarioCentesimas > 0,
   };
 }
 
@@ -327,6 +427,7 @@ function stockInicialEscenario(
 
 export function construirSerieProyeccion({
   kardex,
+  movimientosInventario,
   cantidadActual,
   ritmoDiarioCentesimas,
   minimoTotal,
@@ -337,6 +438,7 @@ export function construirSerieProyeccion({
   escenario,
 }: {
   kardex: ResultadoKardex;
+  movimientosInventario?: readonly MovimientoInventarioFicha[];
   cantidadActual: number;
   ritmoDiarioCentesimas: number;
   minimoTotal: number;
@@ -347,7 +449,7 @@ export function construirSerieProyeccion({
   escenario: EscenarioProyeccion;
 }): PuntoProyeccionStock[] {
   const inicioHistorial = sumarDias(hoy, -(Math.max(1, diasHistorial) - 1));
-  const historial = construirDiasInventario(kardex, inicioHistorial, hoy);
+  const historial = construirDiasInventario(kardex, inicioHistorial, hoy, movimientosInventario);
   const stockCentesimas = Math.max(0, cantidadACentesimas(cantidadActual));
   const maximoCentesimas = maximoTotal === null ? null : cantidadACentesimas(maximoTotal);
   const inicioEscenario = stockInicialEscenario(stockCentesimas, maximoCentesimas, escenario);
@@ -498,16 +600,18 @@ export function construirRendimientoComercial({
 export function analizarProducto({
   producto,
   kardex,
+  movimientosInventario,
   existencias,
   hoy = hoyRD(),
 }: {
   producto: ProductoAnalitica;
   kardex: ResultadoKardex;
+  movimientosInventario?: readonly MovimientoInventarioFicha[];
   existencias: readonly ExistenciaAnalitica[];
   hoy?: string;
 }): AnaliticaProducto {
   const margen = calcularMargenReal(producto);
-  const ritmo = calcularRitmoVentas(kardex, hoy);
+  const ritmo = calcularRitmoVentas(kardex, hoy, movimientosInventario);
   const cobertura = calcularCobertura({
     cantidad: producto.cantidad,
     existencias,

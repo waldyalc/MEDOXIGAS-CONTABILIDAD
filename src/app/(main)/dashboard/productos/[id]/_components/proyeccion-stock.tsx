@@ -21,6 +21,7 @@ import {
   formatoRitmoDiario,
   type HorizonteProyeccion,
 } from "@/lib/productos/analitica-producto";
+import type { MovimientoInventarioFicha } from "@/lib/productos/ficha";
 import type { ResultadoKardex } from "@/lib/productos/kardex";
 
 const CLASE_PANEL = "ring-foreground/10 bg-card rounded-xl ring-1";
@@ -356,10 +357,12 @@ function PanelProyeccion({
 export function ProyeccionStock({
   analisis,
   kardex,
+  movimientosInventario,
   cantidadActual,
 }: {
   readonly analisis: AnaliticaProducto;
   readonly kardex: ResultadoKardex;
+  readonly movimientosInventario?: readonly MovimientoInventarioFicha[];
   readonly cantidadActual: number;
 }) {
   const [horizonte, setHorizonte] = useState<HorizonteProyeccion>(30);
@@ -375,6 +378,7 @@ export function ProyeccionStock({
     () =>
       construirSerieProyeccion({
         kardex,
+        movimientosInventario,
         cantidadActual,
         ritmoDiarioCentesimas: analisis.ritmo.ritmoDiarioCentesimas,
         minimoTotal: analisis.cobertura.minimoTotal,
@@ -390,6 +394,7 @@ export function ProyeccionStock({
       escenarioEfectivo,
       horizonte,
       kardex,
+      movimientosInventario,
     ],
   );
 
