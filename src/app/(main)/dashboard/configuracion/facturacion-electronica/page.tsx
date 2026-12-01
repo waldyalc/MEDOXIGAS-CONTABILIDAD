@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { ContenedorLista } from "@/components/listas/tabla-lista";
 import { EncabezadoPagina } from "@/components/pagina/encabezado-pagina";
 import { getRol } from "@/lib/auth/rol";
+import { estaEmisionEcfHabilitada } from "@/lib/ecf/estado-modulo";
 import { createClient } from "@/lib/supabase/server";
 
 import { configuracionEcfPublicaDesdeFila, type FilaConfigEcf } from "./_components/ecf-portal-tipos";
@@ -61,6 +62,7 @@ export default async function Page() {
         numeraciones={numeracionesRes.data ?? []}
         configsIniciales={configsIniciales}
         claveMaestraConfigurada={Boolean(process.env.ECF_ENCRYPTION_KEY?.trim())}
+        emisionEcfHabilitada={estaEmisionEcfHabilitada()}
       />
     </ContenedorLista>
   );

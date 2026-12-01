@@ -262,6 +262,15 @@ describe("candados estructurales del portal e-CF", () => {
     expect(SET_EXCEL).toContain("Producción bloqueada para el runner");
   });
 
+  it("mantiene el portal visible pero en solo consulta cuando el candado de emisión está apagado", () => {
+    expect(PAGINA).toContain("estaEmisionEcfHabilitada");
+    expect(PAGINA).toContain("emisionEcfHabilitada={estaEmisionEcfHabilitada()}");
+    expect(PORTAL).toContain("emisionEcfHabilitada = false");
+    expect(PORTAL).toContain("Facturación electrónica en pausa (solo consulta UI)");
+    expect(PORTAL).toContain("disabled={guardando || !certificadoServidor || !emisionEcfHabilitada}");
+    expect(PORTAL).toContain("Activación bloqueada por candado de servidor");
+  });
+
   it("no usa controles nativos prohibidos ni teal de Alegra", () => {
     expect(PORTAL).not.toMatch(/<select[\s>]|NativeSelect|type=["']date["']/);
     expect(SET_EXCEL).not.toMatch(/<select[\s>]|NativeSelect|type=["']date["']/);
