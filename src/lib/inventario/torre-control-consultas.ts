@@ -44,38 +44,43 @@ interface CategoriaFila {
   nombre: string;
 }
 
-interface FacturaVentaEmbebida {
+interface FacturaVentaResumen {
+  id: string;
   fecha: string;
-  estado: string;
 }
 
 interface LineaVentaFila {
+  factura_id: string;
   producto_id: string | null;
   cantidad: number;
   factor_base: number;
   subtotal: number;
   costo_unitario: number;
-  facturas: FacturaVentaEmbebida;
 }
 
-interface FacturaCompraEmbebida {
+interface FacturaCompraResumen {
+  id: string;
   fecha: string;
   creado_en: string;
-  estado: string;
 }
 
 interface LineaCompraFila {
+  factura_proveedor_id: string;
   producto_id: string | null;
   cantidad: number;
   factor_base: number;
   costo: number;
   orden: number;
-  facturas_proveedor: FacturaCompraEmbebida;
 }
 
 interface ErrorConsulta {
   message: string;
 }
+
+type ClienteSupabase = Awaited<ReturnType<typeof createClient>>;
+
+const LOTE_DOCUMENTOS_IDS = 150;
+const CONCURRENCIA_LOTES = 6;
 
 function lanzarSiError(error: ErrorConsulta | null): void {
   if (error) throw new Error(mensajeErrorRpc(error));
@@ -85,11 +90,163 @@ function centavosDb(valor: number): number {
   return valorACentavos(aNumero(valor));
 }
 
+function dividirEnLotes<T>(items: readonly T[], tamano: number): T[][] {
+  const lotes: T[][] = [];
+  for (let i = 0; i < items.length; i += tamano) lotes.push(items.slice(i, i + tamano));
+  return lotes;
+}
+
+async function ejecutarConConcurrencia<T, R>(
+  items: readonly T[],
+  limite: number,
+  tarea: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const resultados: R[] = [];
+  let indice = 0;
+
+  async function trabajador() {
+    while (indice < items.length) {
+      const actual = indice;
+      indice += 1;
+      const item = items[actual];
+      if (item === undefined) break;
+      resultados[actual] = await tarea(item);
+    }
+  }
+
+  await Promise.all(Array.from({ length: Math.min(limite, items.length) }, () => trabajador()));
+  return resultados;
+}
+
+async function cargarVentasPeriodo(
+  supabase: ClienteSupabase,
+  fechaDesde: string,
+  fechaCorte: string,
+): Promise<VentaTorreEntrada[]> {
+  const facturasRes = await paginarConsulta((inicio, fin) =>
+    supabase
+      .from("facturas")
+      .select("id, fecha")
+      .neq("estado", "anulada")
+      .gte("fecha", fechaDesde)
+      .lte("fecha", fechaCorte)
+      .order("fecha")
+      .order("id")
+      .range(inicio, fin)
+      .returns<FacturaVentaResumen[]>(),
+  );
+  lanzarSiError(facturasRes.error);
+
+  const facturas = facturasRes.data ?? [];
+  if (facturas.length === 0) return [];
+
+  const fechaPorFactura = new Map(facturas.map((factura) => [factura.id, factura.fecha]));
+  const lotes = dividirEnLotes(
+    facturas.map((factura) => factura.id),
+    LOTE_DOCUMENTOS_IDS,
+  );
+
+  const lineasPorLote = await ejecutarConConcurrencia(lotes, CONCURRENCIA_LOTES, async (ids) => {
+    const res = await paginarConsulta((inicio, fin) =>
+      supabase
+        .from("factura_lineas")
+        .select("factura_id, producto_id, cantidad, factor_base, subtotal, costo_unitario")
+        .in("factura_id", ids)
+        .order("id")
+        .range(inicio, fin)
+        .returns<LineaVentaFila[]>(),
+    );
+    lanzarSiError(res.error);
+    return res.data ?? [];
+  });
+
+  const ventas: VentaTorreEntrada[] = [];
+  for (const grupo of lineasPorLote) {
+    for (const linea of grupo) {
+      if (!linea.producto_id) continue;
+      const fecha = fechaPorFactura.get(linea.factura_id);
+      if (!fecha) continue;
+      ventas.push({
+        productoId: linea.producto_id,
+        fecha,
+        cantidad: aNumero(linea.cantidad),
+        factorBase: aNumero(linea.factor_base) || 1,
+        subtotalCentavos: centavosDb(linea.subtotal),
+        costoUnitarioCentavos: centavosDb(linea.costo_unitario),
+      });
+    }
+  }
+
+  return ventas;
+}
+
+async function cargarComprasPeriodo(
+  supabase: ClienteSupabase,
+  fechaDesde: string,
+  fechaCorte: string,
+): Promise<CompraTorreEntrada[]> {
+  const facturasRes = await paginarConsulta((inicio, fin) =>
+    supabase
+      .from("facturas_proveedor")
+      .select("id, fecha, creado_en")
+      .neq("estado", "anulada")
+      .gte("fecha", fechaDesde)
+      .lte("fecha", fechaCorte)
+      .order("fecha")
+      .order("id")
+      .range(inicio, fin)
+      .returns<FacturaCompraResumen[]>(),
+  );
+  lanzarSiError(facturasRes.error);
+
+  const facturas = facturasRes.data ?? [];
+  if (facturas.length === 0) return [];
+
+  const metaPorFactura = new Map(facturas.map((factura) => [factura.id, factura]));
+  const lotes = dividirEnLotes(
+    facturas.map((factura) => factura.id),
+    LOTE_DOCUMENTOS_IDS,
+  );
+
+  const lineasPorLote = await ejecutarConConcurrencia(lotes, CONCURRENCIA_LOTES, async (ids) => {
+    const res = await paginarConsulta((inicio, fin) =>
+      supabase
+        .from("facturas_proveedor_lineas")
+        .select("factura_proveedor_id, producto_id, cantidad, factor_base, costo, orden")
+        .in("factura_proveedor_id", ids)
+        .order("id")
+        .range(inicio, fin)
+        .returns<LineaCompraFila[]>(),
+    );
+    lanzarSiError(res.error);
+    return res.data ?? [];
+  });
+
+  const compras: CompraTorreEntrada[] = [];
+  for (const grupo of lineasPorLote) {
+    for (const linea of grupo) {
+      if (!linea.producto_id) continue;
+      const factura = metaPorFactura.get(linea.factura_proveedor_id);
+      if (!factura) continue;
+      compras.push({
+        productoId: linea.producto_id,
+        fecha: factura.fecha,
+        creadoEn: factura.creado_en,
+        ordenLinea: aNumero(linea.orden),
+        cantidad: aNumero(linea.cantidad),
+        factorBase: aNumero(linea.factor_base) || 1,
+        costoUnitarioCentavos: centavosDb(linea.costo),
+      });
+    }
+  }
+
+  return compras;
+}
+
 /**
- * Carga el histórico mínimo de la torre: al menos 120 días (60d + 60d para
- * tendencia), extendiéndose automáticamente si `diasAbc` o `diasCapitalDormido`
- * superan 120 días. Las líneas entran por joins `!inner`, filtrando anuladas y
- * fechas en servidor.
+ * Carga el histórico mínimo de la torre en dos pasos indexados (`facturas` por
+ * fecha -> `factura_lineas` por `factura_id`) para evitar escaneos completos y
+ * timeouts en tablas grandes.
  */
 export async function obtenerTorreControl(
   fechaCorte = hoyRD(),
@@ -99,7 +256,7 @@ export async function obtenerTorreControl(
   const diasHistoria = calcularDiasHistoriaTorre(opciones);
   const fechaDesde = restarDias(fechaCorte, diasHistoria - 1);
 
-  const [productosRes, existenciasRes, categoriasRes, ventasRes, comprasRes] = await Promise.all([
+  const [productosRes, existenciasRes, categoriasRes, ventas, compras] = await Promise.all([
     paginarConsulta((inicio, fin) =>
       supabase
         .from("productos")
@@ -129,62 +286,13 @@ export async function obtenerTorreControl(
         .range(inicio, fin)
         .returns<CategoriaFila[]>(),
     ),
-    paginarConsulta((inicio, fin) =>
-      supabase
-        .from("factura_lineas")
-        .select("producto_id, cantidad, factor_base, subtotal, costo_unitario, facturas!inner(fecha, estado)")
-        .neq("facturas.estado", "anulada")
-        .gte("facturas.fecha", fechaDesde)
-        .lte("facturas.fecha", fechaCorte)
-        .order("id")
-        .range(inicio, fin)
-        .returns<LineaVentaFila[]>(),
-    ),
-    paginarConsulta((inicio, fin) =>
-      supabase
-        .from("facturas_proveedor_lineas")
-        .select("producto_id, cantidad, factor_base, costo, orden, facturas_proveedor!inner(fecha, creado_en, estado)")
-        .neq("facturas_proveedor.estado", "anulada")
-        .gte("facturas_proveedor.fecha", fechaDesde)
-        .lte("facturas_proveedor.fecha", fechaCorte)
-        .order("id")
-        .range(inicio, fin)
-        .returns<LineaCompraFila[]>(),
-    ),
+    cargarVentasPeriodo(supabase, fechaDesde, fechaCorte),
+    cargarComprasPeriodo(supabase, fechaDesde, fechaCorte),
   ]);
 
   lanzarSiError(productosRes.error);
   lanzarSiError(existenciasRes.error);
   lanzarSiError(categoriasRes.error);
-  lanzarSiError(ventasRes.error);
-  lanzarSiError(comprasRes.error);
-
-  const ventas: VentaTorreEntrada[] = [];
-  for (const linea of ventasRes.data ?? []) {
-    if (!linea.producto_id) continue;
-    ventas.push({
-      productoId: linea.producto_id,
-      fecha: linea.facturas.fecha,
-      cantidad: aNumero(linea.cantidad),
-      factorBase: aNumero(linea.factor_base) || 1,
-      subtotalCentavos: centavosDb(linea.subtotal),
-      costoUnitarioCentavos: centavosDb(linea.costo_unitario),
-    });
-  }
-
-  const compras: CompraTorreEntrada[] = [];
-  for (const linea of comprasRes.data ?? []) {
-    if (!linea.producto_id) continue;
-    compras.push({
-      productoId: linea.producto_id,
-      fecha: linea.facturas_proveedor.fecha,
-      creadoEn: linea.facturas_proveedor.creado_en,
-      ordenLinea: aNumero(linea.orden),
-      cantidad: aNumero(linea.cantidad),
-      factorBase: aNumero(linea.factor_base) || 1,
-      costoUnitarioCentavos: centavosDb(linea.costo),
-    });
-  }
 
   return calcularTorreControl(
     {
