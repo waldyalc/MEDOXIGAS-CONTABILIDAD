@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
   ResumenEnvioSimulacionPaso4,
@@ -229,7 +229,11 @@ function llamadasEnvio(): LlamadaEnvioMock[] {
   return (mocks.enviarEcf.mock.calls as Array<[LlamadaEnvioMock]>).map(([args]) => args);
 }
 
+let valorPrevioEmisionHabilitada: string | undefined;
+
 beforeEach(() => {
+  valorPrevioEmisionHabilitada = process.env.ECF_EMISION_HABILITADA;
+  process.env.ECF_EMISION_HABILITADA = "ACTIVA";
   vi.resetAllMocks();
   mocks.getRol.mockResolvedValue("admin");
   mocks.cargarCredenciales.mockResolvedValue({
@@ -246,6 +250,11 @@ beforeEach(() => {
   mocks.obtenerToken.mockResolvedValue({ token: "token-simulacion-prueba", expira: "2026-11-28T23:59:59Z" });
   configurarEnvioDgiiAceptado();
   usarSupabase([]);
+});
+
+afterEach(() => {
+  if (valorPrevioEmisionHabilitada === undefined) delete process.env.ECF_EMISION_HABILITADA;
+  else process.env.ECF_EMISION_HABILITADA = valorPrevioEmisionHabilitada;
 });
 
 describe("seguridad y contrato multipart del endpoint de simulación Paso 4", () => {
@@ -283,6 +292,22 @@ describe("seguridad y contrato multipart del endpoint de simulación Paso 4", ()
       expect(data.error).toMatch(/nunca puede apuntar a Producción \(ecf\)/i);
     }
     expect(mocks.createClient).not.toHaveBeenCalled();
+  });
+
+  it("devuelve 403 en enviar_dgii cuando el candado de emisión está apagado sin tocar DGII", async () => {
+    delete process.env.ECF_EMISION_HABILITADA;
+
+    const response = await ejecutarPost(formularioSimulacion({ modo: "enviar_dgii" }));
+    const data = await jsonComo<{ ok: boolean; error?: string }>(response);
+
+    expect(response.status).toBe(403);
+    expect(data.ok).toBe(false);
+    expect(data.error).toContain("candado de servidor");
+    expect(data.error).toContain("ECF_EMISION_HABILITADA=ACTIVA");
+    expect(mocks.createClient).not.toHaveBeenCalled();
+    expect(mocks.obtenerToken).not.toHaveBeenCalled();
+    expect(mocks.enviarEcf).not.toHaveBeenCalled();
+    expect(mocks.consultarResultado).not.toHaveBeenCalled();
   });
 
   it("devuelve 400 para secuenciaBase fuera de rango o no entera", async () => {

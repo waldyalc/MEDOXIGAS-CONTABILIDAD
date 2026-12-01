@@ -1,5 +1,5 @@
 import ExcelJS from "exceljs";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { enviarAprobacionComercialDgii, type FetchEcf } from "./cliente-dgii";
 import { endpointsDgii } from "./endpoints";
@@ -223,6 +223,18 @@ describe("validador XSD ACECF", () => {
 });
 
 describe("endpoint y cliente HTTP de Aprobación Comercial DGII", () => {
+  let valorPrevioEmisionHabilitada: string | undefined;
+
+  beforeEach(() => {
+    valorPrevioEmisionHabilitada = process.env.ECF_EMISION_HABILITADA;
+    process.env.ECF_EMISION_HABILITADA = "ACTIVA";
+  });
+
+  afterEach(() => {
+    if (valorPrevioEmisionHabilitada === undefined) delete process.env.ECF_EMISION_HABILITADA;
+    else process.env.ECF_EMISION_HABILITADA = valorPrevioEmisionHabilitada;
+  });
+
   it("expone el endpoint oficial por ambiente", () => {
     expect(endpointsDgii("certecf").aprobacionComercial).toBe(
       "https://ecf.dgii.gov.do/certecf/aprobacioncomercial/api/aprobacioncomercial",

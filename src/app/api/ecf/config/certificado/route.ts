@@ -5,6 +5,7 @@ import {
 } from "@/app/(main)/dashboard/configuracion/facturacion-electronica/_components/ecf-portal-tipos";
 import { getRol } from "@/lib/auth/rol";
 import { claveCifradoEcf, guardarCertificadoP12EnConfig } from "@/lib/ecf/config-servidor";
+import { estaEmisionEcfHabilitada, MENSAJE_ECF_EMISION_DESHABILITADA } from "@/lib/ecf/estado-modulo";
 import { createClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
@@ -95,6 +96,7 @@ export async function POST(request: Request) {
   const contrasena = textoForm(form, "contrasena");
   const archivo = archivoForm(form, "archivo");
 
+  if (activo && !estaEmisionEcfHabilitada()) return jsonError(MENSAJE_ECF_EMISION_DESHABILITADA, 403);
   if (!rncValido(rnc)) return jsonError("El RNC del emisor debe tener 9 u 11 dígitos.", 400);
   if (razonSocial === "") return jsonError("La razón social del emisor es obligatoria.", 400);
   if (ambiente !== "testecf" && ambiente !== "certecf" && ambiente !== "ecf") {

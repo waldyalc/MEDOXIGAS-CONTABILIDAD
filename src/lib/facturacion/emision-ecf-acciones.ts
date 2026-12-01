@@ -8,6 +8,7 @@ import { getRol } from "@/lib/auth/rol";
 import { consultarResultadoDgii, enviarEcfDgii, obtenerTokenDgii } from "@/lib/ecf/cliente-dgii";
 import { cargarCredencialesEcfServidor } from "@/lib/ecf/config-servidor";
 import { construirUrlQrDgii } from "@/lib/ecf/endpoints";
+import { estaEmisionEcfHabilitada, MENSAJE_ECF_EMISION_DESHABILITADA } from "@/lib/ecf/estado-modulo";
 import { firmarXmlDsig } from "@/lib/ecf/firma";
 import type { AmbienteEcf, DocumentoEcfInput, EstadoDgii, ItbisTasaEcf, TipoEcf } from "@/lib/ecf/tipos";
 import { esElegibleRfce, generarXmlEcf, generarXmlRfce, validarDocumentoEcf } from "@/lib/ecf/xml";
@@ -274,6 +275,9 @@ async function actualizarEnvio(
 
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: La emisión debe coordinar validación fiscal, firma, RFCE, persistencia y respuesta DGII en una única transacción lógica honesta.
 export async function emitirFacturaEcfAction(facturaId: string): Promise<ResultadoEmisionEcf> {
+  if (!estaEmisionEcfHabilitada()) {
+    return { ok: false, error: MENSAJE_ECF_EMISION_DESHABILITADA };
+  }
   const rol = await getRol();
   if (rol !== "admin" && rol !== "contador") return { ok: false, error: "No tienes permiso para emitir comprobantes." };
   if (!z.uuid().safeParse(facturaId).success) return { ok: false, error: "Factura inválida." };
@@ -424,6 +428,9 @@ export async function emitirFacturaEcfAction(facturaId: string): Promise<Resulta
 }
 
 export async function consultarEstadoFacturaEcfAction(facturaId: string): Promise<ResultadoEmisionEcf> {
+  if (!estaEmisionEcfHabilitada()) {
+    return { ok: false, error: MENSAJE_ECF_EMISION_DESHABILITADA };
+  }
   const rol = await getRol();
   if (rol !== "admin" && rol !== "contador") return { ok: false, error: "No tienes permiso para consultar la DGII." };
   if (!z.uuid().safeParse(facturaId).success) return { ok: false, error: "Factura inválida." };

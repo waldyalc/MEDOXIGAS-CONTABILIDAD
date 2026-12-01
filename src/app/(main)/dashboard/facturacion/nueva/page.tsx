@@ -7,6 +7,7 @@ import { EncabezadoPagina } from "@/components/pagina/encabezado-pagina";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { getPerfil } from "@/lib/auth/rol";
 import { getCentrosCostoActivos } from "@/lib/centros-costo/consultas";
+import { estaEmisionEcfHabilitada } from "@/lib/ecf/estado-modulo";
 import { crearFactura } from "@/lib/facturacion/acciones";
 import {
   getContactosClientes,
@@ -105,6 +106,7 @@ async function FacturaContenido({ clonar }: { clonar?: string }) {
       rutaDestino="/dashboard/facturacion"
       accion={crearFactura}
       numeraciones={numeraciones}
+      emisionEcfHabilitada={estaEmisionEcfHabilitada()}
       {...(vista ? { valoresIniciales: prellenarDocumento({ ...vista.factura, lineas: vista.lineas }, hoy) } : {})}
     />
   );
