@@ -408,4 +408,108 @@ describe("normalización a unidad base e historial real de movimientos", () => {
     const punto22 = serie.find((punto) => punto.fecha === "2026-11-22");
     expect(punto22?.historial).toBe(80);
   });
+
+  it("excluye facturas anuladas y notas de crédito anuladas, y no marca disponible stock negativo tras entrada parcial", () => {
+    const movimientos: MovimientoInventarioFicha[] = [
+      // Día 15: stock negativo (-100) recibe +50 -> sigue en -50 (NO disponible)
+      {
+        fecha: "2026-11-15",
+        creadoEn: "2026-11-15T09:00:00Z",
+        tipo: "entrada",
+        origenTipo: "factura_proveedor",
+        origenId: "compra-1",
+        cantidad: 50,
+        cantidadAntes: -100,
+        cantidadDespues: -50,
+        costoUnitario: 390,
+        esRecosteo: false,
+      },
+      // Día 25: entra ajuste a +100 (disponible del 25 al 30 = 6 días)
+      {
+        fecha: "2026-11-25",
+        creadoEn: "2026-11-25T08:00:00Z",
+        tipo: "entrada",
+        origenTipo: "ajuste_inventario",
+        origenId: "aj-1",
+        cantidad: 150,
+        cantidadAntes: -50,
+        cantidadDespues: 100,
+        costoUnitario: 390,
+        esRecosteo: false,
+      },
+      // Día 26: venta de 20 (válida)
+      {
+        fecha: "2026-11-26",
+        creadoEn: "2026-11-26T10:00:00Z",
+        tipo: "salida",
+        origenTipo: "factura",
+        origenId: "fac-ok",
+        cantidad: 20,
+        cantidadAntes: 100,
+        cantidadDespues: 80,
+        costoUnitario: 390,
+        esRecosteo: false,
+      },
+      // Día 27: nota de crédito de 5, pero luego ANULADA el día 28 -> no debe restar venta
+      {
+        fecha: "2026-11-27",
+        creadoEn: "2026-11-27T10:00:00Z",
+        tipo: "entrada",
+        origenTipo: "nota_credito_venta",
+        origenId: "nc-anulada",
+        cantidad: 5,
+        cantidadAntes: 80,
+        cantidadDespues: 85,
+        costoUnitario: 390,
+        esRecosteo: false,
+      },
+      {
+        fecha: "2026-11-28",
+        creadoEn: "2026-11-28T10:00:00Z",
+        tipo: "salida",
+        origenTipo: "anulacion",
+        origenId: "nc-anulada",
+        cantidad: 5,
+        cantidadAntes: 85,
+        cantidadDespues: 80,
+        costoUnitario: 390,
+        esRecosteo: false,
+      },
+      // Día 29: venta de 30, luego ANULADA el día 30 -> no debe sumar ventas ni contar como última venta
+      {
+        fecha: "2026-11-29",
+        creadoEn: "2026-11-29T10:00:00Z",
+        tipo: "salida",
+        origenTipo: "factura",
+        origenId: "fac-anulada",
+        cantidad: 30,
+        cantidadAntes: 80,
+        cantidadDespues: 50,
+        costoUnitario: 390,
+        esRecosteo: false,
+      },
+      {
+        fecha: "2026-11-30",
+        creadoEn: "2026-11-30T10:00:00Z",
+        tipo: "entrada",
+        origenTipo: "anulacion",
+        origenId: "fac-anulada",
+        cantidad: 30,
+        cantidadAntes: 50,
+        cantidadDespues: 80,
+        costoUnitario: 390,
+        esRecosteo: false,
+      },
+    ];
+
+    const kardexVacio: ResultadoKardex = { existenciaInicial: 0, filas: [] };
+    const ritmo = calcularRitmoVentas(kardexVacio, HOY, movimientos);
+
+    // Solo del 25 al 30 hubo existencia > 0 (6 días); el día 15 (-100 -> -50) NO cuenta como disponible
+    expect(ritmo.diasConStock).toBe(6);
+    // Solo la factura válida (20 uds); la factura anulada (30) y la NC anulada (5) se netean
+    expect(ritmo.ventasCentesimas).toBe(2000);
+    expect(ritmo.ventasDocumentos).toBe(1);
+    expect(ritmo.ultimaVenta).toBe("2026-11-26");
+  });
 });

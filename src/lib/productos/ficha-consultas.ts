@@ -76,6 +76,7 @@ interface MovimientoInventarioFila {
   creado_en: string;
   tipo: string;
   origen_tipo: string;
+  origen_id: string | null;
   cantidad: number;
   cantidad_antes: number;
   cantidad_despues: number;
@@ -317,7 +318,7 @@ export async function obtenerFichaProducto(id: string): Promise<FichaProducto | 
       supabase
         .from("movimientos_inventario")
         .select(
-          "fecha, creado_en, tipo, origen_tipo, cantidad, cantidad_antes, cantidad_despues, costo_unitario, es_recosteo",
+          "fecha, creado_en, tipo, origen_tipo, origen_id, cantidad, cantidad_antes, cantidad_despues, costo_unitario, es_recosteo",
         )
         .eq("producto_id", id)
         .order("fecha")
@@ -403,12 +404,15 @@ export async function obtenerFichaProducto(id: string): Promise<FichaProducto | 
   const comprasData = lineasCompra.data ?? [];
 
   const cantidadesVenta = agruparCantidades(
-    ventasData.map((linea) => ({ documentoId: linea.factura_id, cantidad: linea.cantidad })),
+    ventasData.map((linea) => ({
+      documentoId: linea.factura_id,
+      cantidad: normalizarCantidadBase(aNumero(linea.cantidad), aNumero(linea.factor_base) || 1),
+    })),
   );
   const cantidadesCompra = agruparCantidades(
     comprasData.map((linea) => ({
       documentoId: linea.factura_proveedor_id,
-      cantidad: linea.cantidad,
+      cantidad: normalizarCantidadBase(aNumero(linea.cantidad), aNumero(linea.factor_base) || 1),
     })),
   );
 
@@ -448,6 +452,7 @@ export async function obtenerFichaProducto(id: string): Promise<FichaProducto | 
     creadoEn: fila.creado_en,
     tipo: fila.tipo,
     origenTipo: fila.origen_tipo,
+    origenId: fila.origen_id,
     cantidad: aNumero(fila.cantidad),
     cantidadAntes: aNumero(fila.cantidad_antes),
     cantidadDespues: aNumero(fila.cantidad_despues),

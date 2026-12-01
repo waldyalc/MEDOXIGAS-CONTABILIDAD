@@ -82,6 +82,7 @@ export interface MovimientoInventarioFicha {
   creadoEn: string;
   tipo: string;
   origenTipo: string;
+  origenId?: string | null;
   cantidad: number;
   cantidadAntes: number;
   cantidadDespues: number;

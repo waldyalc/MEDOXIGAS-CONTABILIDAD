@@ -121,6 +121,7 @@ interface MovimientoDia {
   devolucionesCentesimas?: number;
   comprasCentesimas: number;
   existenciaFinCentesimas: number;
+  maxExistenciaCentesimas?: number;
 }
 
 interface DiaInventario {
@@ -219,26 +220,62 @@ function movimientosRealesOrdenados(movimientos: readonly MovimientoInventarioFi
     .sort((a, b) => a.fecha.localeCompare(b.fecha) || a.creadoEn.localeCompare(b.creadoEn));
 }
 
-function agruparMovimientosPorDia(reales: readonly MovimientoInventarioFicha[]): Map<string, MovimientoDia> {
+interface AnulacionesMovimientos {
+  facturasAnuladas: Set<string>;
+  notasCreditoAnuladas: Set<string>;
+}
+
+function indexarAnulaciones(reales: readonly MovimientoInventarioFicha[]): AnulacionesMovimientos {
+  const facturasAnuladas = new Set<string>();
+  const notasCreditoAnuladas = new Set<string>();
+
+  for (const mov of reales) {
+    if (mov.origenTipo !== "anulacion" || !mov.origenId) continue;
+    if (mov.tipo === "entrada") facturasAnuladas.add(mov.origenId);
+    else if (mov.tipo === "salida") notasCreditoAnuladas.add(mov.origenId);
+  }
+
+  return { facturasAnuladas, notasCreditoAnuladas };
+}
+
+function esVentaEfectiva(mov: MovimientoInventarioFicha, anulaciones: AnulacionesMovimientos): boolean {
+  if (mov.origenTipo !== "factura" || mov.tipo !== "salida") return false;
+  return !mov.origenId || !anulaciones.facturasAnuladas.has(mov.origenId);
+}
+
+function esDevolucionEfectiva(mov: MovimientoInventarioFicha, anulaciones: AnulacionesMovimientos): boolean {
+  if (mov.origenTipo !== "nota_credito_venta" || mov.tipo !== "entrada") return false;
+  return !mov.origenId || !anulaciones.notasCreditoAnuladas.has(mov.origenId);
+}
+
+function agruparMovimientosPorDia(
+  reales: readonly MovimientoInventarioFicha[],
+  anulaciones: AnulacionesMovimientos,
+): Map<string, MovimientoDia> {
   const porDia = new Map<string, MovimientoDia>();
 
   for (const mov of reales) {
     const fecha = mov.fecha.slice(0, 10);
+    const antes = cantidadACentesimas(mov.cantidadAntes);
+    const despues = cantidadACentesimas(mov.cantidadDespues);
+    const picoMov = Math.max(antes, despues);
     const actual = porDia.get(fecha) ?? {
       ventasCentesimas: 0,
       devolucionesCentesimas: 0,
       comprasCentesimas: 0,
-      existenciaFinCentesimas: 0,
+      existenciaFinCentesimas: despues,
+      maxExistenciaCentesimas: picoMov,
     };
 
     const cant = cantidadACentesimas(Math.abs(mov.cantidad));
-    if (mov.origenTipo === "factura" && mov.tipo === "salida") {
+    if (esVentaEfectiva(mov, anulaciones)) {
       actual.ventasCentesimas += cant;
-    } else if (mov.origenTipo === "nota_credito_venta" && mov.tipo === "entrada") {
+    } else if (esDevolucionEfectiva(mov, anulaciones)) {
       actual.devolucionesCentesimas = (actual.devolucionesCentesimas ?? 0) + cant;
     }
     if (mov.tipo === "entrada" && cant > 0) actual.comprasCentesimas += cant;
-    actual.existenciaFinCentesimas = cantidadACentesimas(mov.cantidadDespues);
+    actual.existenciaFinCentesimas = despues;
+    actual.maxExistenciaCentesimas = Math.max(actual.maxExistenciaCentesimas ?? picoMov, picoMov);
     porDia.set(fecha, actual);
   }
 
@@ -267,7 +304,8 @@ function construirDiasDesdeMovimientos(
   hoy: string,
 ): DiaInventario[] {
   const reales = movimientosRealesOrdenados(movimientos);
-  const porDia = agruparMovimientosPorDia(reales);
+  const anulaciones = indexarAnulaciones(reales);
+  const porDia = agruparMovimientosPorDia(reales, anulaciones);
   let existencia = existenciaInicialMovimientos(reales, inicio);
 
   const dias: DiaInventario[] = [];
@@ -278,6 +316,8 @@ function construirDiasDesdeMovimientos(
 
     if (movimiento) existencia = movimiento.existenciaFinCentesimas;
 
+    const picoExistencia = Math.max(inicioDia, movimiento?.maxExistenciaCentesimas ?? inicioDia);
+
     dias.push({
       fecha,
       ventasCentesimas: movimiento?.ventasCentesimas ?? 0,
@@ -285,7 +325,7 @@ function construirDiasDesdeMovimientos(
       comprasCentesimas: entradasCentesimas,
       existenciaInicioCentesimas: inicioDia,
       existenciaFinCentesimas: existencia,
-      disponible: inicioDia > 0 || entradasCentesimas > 0,
+      disponible: picoExistencia > 0,
     });
   }
 
@@ -336,7 +376,8 @@ export function calcularRitmoVentas(
   const filas = filasOrdenadas(kardex.filas);
   const ventas = filas.filter((fila) => fila.tipo === "venta");
   const reales = movimientosInventario ? movimientosRealesOrdenados(movimientosInventario) : [];
-  const ventasReales = reales.filter((mov) => mov.origenTipo === "factura" && mov.tipo === "salida");
+  const anulaciones = indexarAnulaciones(reales);
+  const ventasReales = reales.filter((mov) => esVentaEfectiva(mov, anulaciones));
   const ultimaVenta = ventasReales.at(-1)?.fecha.slice(0, 10) ?? ventas.at(-1)?.fecha.slice(0, 10) ?? null;
   const primeraFecha = reales[0]?.fecha.slice(0, 10) ?? filas[0]?.fecha.slice(0, 10) ?? null;
   const ventasDocumentos = ventas.length > 0 ? ventas.length : ventasReales.length;
