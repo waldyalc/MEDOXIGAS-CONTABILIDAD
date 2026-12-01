@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 
 import Link from "next/link";
 
@@ -18,7 +18,6 @@ import {
 } from "@/components/ficha/ficha-ui";
 import {
   ArrowLeftRight,
-  Barcode,
   Boxes,
   ClipboardList,
   ClipboardPen,
@@ -32,7 +31,6 @@ import {
   Package,
   Percent,
   ReceiptText,
-  Ruler,
   ShoppingCart,
   SquarePen,
   Star,
@@ -56,24 +54,23 @@ import { rutaEditarProducto } from "@/lib/enlaces";
 import { formatoCantidad, formatoMoneda } from "@/lib/facturacion/formato";
 import type { CodigoBarra, ComponenteCombo, UnidadMedida } from "@/lib/inventario/ferreteria/tipos";
 import {
-  type FichaProducto as DatosFichaProducto,
-  type DocumentoFicha,
-  precioConItbis,
-  sumarCantidades,
-} from "@/lib/productos/ficha";
+  analizarProducto,
+  dineroDesdeCentavos,
+  formatoDiasDecimas,
+  formatoPorcentajeCentesimas,
+  formatoRitmoDiario,
+} from "@/lib/productos/analitica-producto";
+import { type FichaProducto as DatosFichaProducto, type DocumentoFicha, precioConItbis } from "@/lib/productos/ficha";
 import { etiquetaTasaItbis, etiquetaTipoProducto } from "@/lib/productos/productos";
 
 import type { DatosFerreteriaProducto, ExistenciaFerreteria } from "../../_components/ferreteria-datos";
-import { InformacionGeneral, TablaExistencias } from "./informacion-general";
+import { InformacionGeneral } from "./informacion-general";
 import { ListaBuscable, PendienteBackend, TablaComerciales, TablaFacturas, TablaKardex } from "./tablas-producto";
-import { TablaCodigos, TablaComponentesCombo, TablaUnidades } from "./tabs-ferreteria";
+import { TablaComponentesCombo } from "./tabs-ferreteria";
 
 type PestanaProducto =
-  | "datos"
-  | "codigos"
-  | "unidades"
+  | "resumen"
   | "combo"
-  | "existencias"
   | "facturas-venta"
   | "facturas-proveedor"
   | "notas-credito"
@@ -171,8 +168,18 @@ function EncabezadoProducto({
   );
 }
 
-function construirKpis(ficha: DatosFichaProducto): KpiFicha[] {
-  const { producto, facturasVenta, facturasCompra } = ficha;
+function textoCoberturaKpi(analisis: ReturnType<typeof analizarProducto>, inventariable: boolean): string {
+  if (!inventariable) return "—";
+  if (analisis.dormido) return "Dormido";
+  if (!analisis.ritmo.historiaSuficiente) return "Sin ritmo";
+
+  const minimo = formatoDiasDecimas(analisis.cobertura.diasAlMinimoDecimas);
+  const cero = formatoDiasDecimas(analisis.cobertura.diasAgotamientoDecimas);
+  return `${minimo}/${cero} d · ${formatoRitmoDiario(analisis.ritmo.ritmoDiarioCentesimas)} u/d`;
+}
+
+function construirKpis(ficha: DatosFichaProducto, analisis: ReturnType<typeof analizarProducto>): KpiFicha[] {
+  const { producto } = ficha;
   const kpis: KpiFicha[] = [
     {
       etiqueta: "Precio con ITBIS",
@@ -190,14 +197,16 @@ function construirKpis(ficha: DatosFichaProducto): KpiFicha[] {
   }
   kpis.push(
     {
-      etiqueta: "Unidades vendidas",
-      valor: formatoCantidad(sumarCantidades(facturasVenta.map((factura) => factura.cantidad))),
-      tono: "positivo",
+      etiqueta: "Margen real",
+      valor: `${formatoPorcentajeCentesimas(analisis.margen.porcentajeCentesimas)} · ${formatoMoneda(
+        dineroDesdeCentavos(analisis.margen.gananciaCentavos),
+      )}`,
+      tono: analisis.margen.gananciaCentavos < 0 ? "pendiente" : "positivo",
     },
     {
-      etiqueta: "Unidades compradas",
-      valor: formatoCantidad(sumarCantidades(facturasCompra.map((factura) => factura.cantidad))),
-      tono: "normal",
+      etiqueta: "Cobertura",
+      valor: textoCoberturaKpi(analisis, producto.inventariable),
+      tono: analisis.cobertura.enOBajoMinimo || producto.cantidad <= 0 ? "pendiente" : "normal",
     },
   );
   return kpis;
@@ -243,24 +252,20 @@ export function FichaProducto({
   readonly componentesCombo: readonly ComponenteCombo[];
 }) {
   const { producto, facturasVenta, facturasCompra, cotizaciones, conduces, kardex } = ficha;
-  const [pestana, setPestana] = useState<PestanaProducto>("datos");
+  const [pestana, setPestana] = useState<PestanaProducto>("resumen");
   const [estadoVentas, setEstadoVentas] = useState("todos");
   const [estadoCompras, setEstadoCompras] = useState("todos");
 
   const opcionesVentas = opcionesEstado(facturasVenta, "venta");
   const opcionesCompras = opcionesEstado(facturasCompra, "compra");
   const verHistorial = () => setPestana("kardex");
+  const analisis = useMemo(() => analizarProducto({ producto, kardex, existencias }), [existencias, kardex, producto]);
 
   const pestanas: { valor: PestanaProducto; etiqueta: string; icono: ReactNode }[] = [
-    { valor: "datos", etiqueta: "Datos", icono: <Info className="size-4" /> },
-    { valor: "codigos", etiqueta: "Códigos", icono: <Barcode className="size-4" /> },
-    { valor: "unidades", etiqueta: "Unidades", icono: <Ruler className="size-4" /> },
+    { valor: "resumen", etiqueta: "Resumen e inventario", icono: <Info className="size-4" /> },
   ];
   if (producto.tipo === "combo") {
     pestanas.push({ valor: "combo", etiqueta: "Combo", icono: <Layers className="size-4" /> });
-  }
-  if (producto.inventariable) {
-    pestanas.push({ valor: "existencias", etiqueta: "Existencias", icono: <Warehouse className="size-4" /> });
   }
   pestanas.push(
     { valor: "facturas-venta", etiqueta: "Facturas de venta", icono: <ReceiptText className="size-4" /> },
@@ -345,7 +350,7 @@ export function FichaProducto({
         <EncabezadoProducto producto={producto} puedeEscribir={puedeEscribir} datosFerreteria={datosFerreteria} />
 
         <div className="px-5 pb-5">
-          <GrillaKpis kpis={construirKpis(ficha)} />
+          <GrillaKpis kpis={construirKpis(ficha, analisis)} />
         </div>
 
         <Tabs value={pestana} className="gap-0">
@@ -374,32 +379,21 @@ export function FichaProducto({
             </div>
           </div>
 
-          <TabsContent value="datos" className="p-4 sm:p-5">
+          <TabsContent value="resumen" className="p-4 sm:p-5">
             <InformacionGeneral
               ficha={ficha}
               puedeEscribir={puedeEscribir}
               datosFerreteria={datosFerreteria}
-              onVerExistencias={() => setPestana("existencias")}
+              existencias={existencias}
+              codigosBarra={codigosBarra}
+              unidadesMedida={unidadesMedida}
+              analisis={analisis}
             />
-          </TabsContent>
-
-          <TabsContent value="codigos" className="p-4 sm:p-5">
-            <TablaCodigos codigos={codigosBarra} unidades={unidadesMedida} />
-          </TabsContent>
-
-          <TabsContent value="unidades" className="p-4 sm:p-5">
-            <TablaUnidades unidades={unidadesMedida} />
           </TabsContent>
 
           {producto.tipo === "combo" ? (
             <TabsContent value="combo" className="p-4 sm:p-5">
               <TablaComponentesCombo componentes={componentesCombo} />
-            </TabsContent>
-          ) : null}
-
-          {producto.inventariable ? (
-            <TabsContent value="existencias" className="p-4 sm:p-5">
-              <TablaExistencias existencias={existencias} />
             </TabsContent>
           ) : null}
 

@@ -1,25 +1,40 @@
-import type { ReactNode } from "react";
+"use client";
+
+import { type ReactNode, useState, useTransition } from "react";
+
+import { useRouter } from "next/navigation";
 
 import { cn } from "cn";
 
 import { SeccionAdjuntos } from "@/components/adjuntos/seccion-adjuntos";
 import { Enlace } from "@/components/enlace";
 import { ItemDato } from "@/components/ficha/ficha-ui";
-import { Boxes, MapPin, Star, TrendingDown } from "@/components/icons";
+import { Boxes, Loader2, SquarePen, Star, TrendingDown } from "@/components/icons";
 import { type ColumnaLista, PillEstado, TablaLista } from "@/components/listas/tabla-lista";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { TableCell, TableRow } from "@/components/ui/table";
+import { toast } from "@/components/ui/toast";
 import { rutaCuenta } from "@/lib/enlaces";
 import { centavosAValor } from "@/lib/facturacion/calculo";
 import { formatoCantidad, formatoMoneda } from "@/lib/facturacion/formato";
+import type { CodigoBarra, UnidadMedida } from "@/lib/inventario/ferreteria/tipos";
 import { precioSugeridoCentavos } from "@/lib/inventario/precios";
+import { actualizarMinimosExistencia } from "@/lib/productos/acciones-minimos";
+import { type AnaliticaProducto, dineroDesdeCentavos } from "@/lib/productos/analitica-producto";
 import type { CuentaFicha, FichaProducto, PrecioListaFicha } from "@/lib/productos/ficha";
 import { precioConItbis, sumarCantidades } from "@/lib/productos/ficha";
 import { etiquetaTasaItbis, etiquetaTipoProducto } from "@/lib/productos/productos";
 
 import type { DatosFerreteriaProducto, ExistenciaFerreteria } from "../../_components/ferreteria-datos";
+import { MargenProveedores } from "./margen-proveedores";
+import { ProyeccionStock } from "./proyeccion-stock";
+import { RendimientoProducto } from "./rendimiento-producto";
+import { TablaCodigos, TablaUnidades } from "./tabs-ferreteria";
 
 const CLASE_SUBPANEL = "ring-foreground/10 rounded-lg ring-1";
+
+type ValoresMinimos = Record<string, { minimo: string; maximo: string }>;
 
 function TituloSeccion({ children, accion }: { readonly children: ReactNode; readonly accion?: ReactNode }) {
   return (
@@ -74,9 +89,9 @@ function DatosProducto({
   const esServicio = producto.tipo === "servicio";
 
   return (
-    <section className="flex flex-col gap-4">
+    <section className={cn(CLASE_SUBPANEL, "flex flex-col gap-4 p-4")}>
       <TituloSeccion>Datos del {esServicio ? "servicio" : "producto"}</TituloSeccion>
-      <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
+      <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2 xl:grid-cols-4">
         <ItemDato etiqueta="Nombre">{producto.nombre}</ItemDato>
         <ItemDato etiqueta="Referencia">{producto.referencia?.trim() || "—"}</ItemDato>
         <ItemDato etiqueta="Categoría">{producto.categoriaNombre ?? "Sin categoría"}</ItemDato>
@@ -85,7 +100,17 @@ function DatosProducto({
         <ItemDato etiqueta="Marca">{datosFerreteria?.marca?.trim() || "—"}</ItemDato>
         <ItemDato etiqueta="Ubicación por defecto">{datosFerreteria?.ubicacion?.trim() || "—"}</ItemDato>
         <ItemDato etiqueta="Estado">{producto.activo ? "Activo" : "Inactivo"}</ItemDato>
-        <div className="sm:col-span-2">
+        <ItemDato etiqueta="Precio sin ITBIS">
+          <span className="tabular-nums">{formatoMoneda(producto.precio)}</span>
+        </ItemDato>
+        <ItemDato etiqueta="Impuesto">ITBIS ({etiquetaTasaItbis(producto.itbis_tasa)})</ItemDato>
+        <ItemDato etiqueta="Precio con ITBIS">
+          <span className="tabular-nums">{formatoMoneda(precioConItbis(producto.precio, producto.itbis_tasa))}</span>
+        </ItemDato>
+        <ItemDato etiqueta="Costo por unidad">
+          <span className="tabular-nums">{formatoMoneda(producto.costo)}</span>
+        </ItemDato>
+        <div className="sm:col-span-2 xl:col-span-4">
           <ItemDato etiqueta="Descripción">
             <span className="whitespace-pre-line">{producto.descripcion?.trim() || "—"}</span>
           </ItemDato>
@@ -112,72 +137,72 @@ function DatosProducto({
   );
 }
 
-function TarjetaPrecio({ producto }: { readonly producto: FichaProducto["producto"] }) {
-  return (
-    <aside className={cn(CLASE_SUBPANEL, "bg-muted/30 flex flex-col gap-4 p-4")}>
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="text-muted-foreground text-xs">Precio total</span>
-        <span className="text-muted-foreground text-xs">DOP</span>
-      </div>
-      <span className="-mt-3 text-2xl font-semibold tracking-tight tabular-nums">
-        {formatoMoneda(precioConItbis(producto.precio, producto.itbis_tasa))}
-      </span>
-      <dl className="grid grid-cols-2 gap-x-6 gap-y-4">
-        <ItemDato etiqueta="Precio sin ITBIS">
-          <span className="tabular-nums">{formatoMoneda(producto.precio)}</span>
-        </ItemDato>
-        <ItemDato etiqueta="Impuesto">ITBIS ({etiquetaTasaItbis(producto.itbis_tasa)})</ItemDato>
-        <ItemDato etiqueta="Costo por unidad">
-          <span className="tabular-nums">{formatoMoneda(producto.costo)}</span>
-        </ItemDato>
-      </dl>
-    </aside>
-  );
+function valoresIniciales(existencias: readonly ExistenciaFerreteria[]): ValoresMinimos {
+  return existencias.reduce<ValoresMinimos>((valores, existencia) => {
+    valores[existencia.almacen_id] = {
+      minimo: String(existencia.minimo),
+      maximo: existencia.maximo === null ? "" : String(existencia.maximo),
+    };
+    return valores;
+  }, {});
 }
 
-function Inventario({
-  ficha,
-  onVerExistencias,
-}: {
-  readonly ficha: FichaProducto;
-  readonly onVerExistencias: () => void;
-}) {
-  const { producto, kardex } = ficha;
-  return (
-    <section className="flex flex-col gap-4">
-      <TituloSeccion
-        accion={
-          <Button variant="outline" size="sm" onClick={onVerExistencias}>
-            <MapPin data-icon="inline-start" />
-            Ver existencias por almacén
-          </Button>
-        }
-      >
-        Inventario
-      </TituloSeccion>
-      <div className="-mt-2 flex flex-wrap gap-x-6 gap-y-1 text-sm">
-        <span>
-          <span className="text-muted-foreground">Total en inventario: </span>
-          <span className="text-primary font-medium tabular-nums">{formatoCantidad(producto.cantidad)}</span>
-        </span>
-        <span>
-          <span className="text-muted-foreground">Valor del inventario: </span>
-          <span className="font-medium tabular-nums">{formatoMoneda(producto.cantidad * producto.costo)}</span>
-        </span>
-        <span>
-          <span className="text-muted-foreground">Existencia inicial: </span>
-          <span className="font-medium tabular-nums">{formatoCantidad(kardex.existenciaInicial)}</span>
-        </span>
-      </div>
-    </section>
-  );
+function valorFila(existencia: ExistenciaFerreteria): { minimo: string; maximo: string } {
+  return {
+    minimo: String(existencia.minimo),
+    maximo: existencia.maximo === null ? "" : String(existencia.maximo),
+  };
 }
 
 /**
- * Existencias por almacén (solo lectura). La ubicación del almacén manda; si
- * está vacía se muestra la que tenga la fila de existencias.
+ * Existencias por almacén. En modo edición los mínimos y máximos se guardan
+ * fila por fila; las cantidades actuales siguen siendo solo lectura.
  */
-export function TablaExistencias({ existencias }: { readonly existencias: readonly ExistenciaFerreteria[] }) {
+export function TablaExistencias({
+  existencias,
+  productoId,
+  editando = false,
+}: {
+  readonly existencias: readonly ExistenciaFerreteria[];
+  readonly productoId: string;
+  readonly editando?: boolean;
+}) {
+  const router = useRouter();
+  const [valores, setValores] = useState<ValoresMinimos>(() => valoresIniciales(existencias));
+  const [error, setError] = useState<string | null>(null);
+  const [guardandoId, setGuardandoId] = useState<string | null>(null);
+  const [pendiente, iniciar] = useTransition();
+
+  function cambiarValor(almacenId: string, campo: "minimo" | "maximo", valor: string) {
+    setValores((actuales) => {
+      const filaActual = actuales[almacenId] ?? { minimo: "", maximo: "" };
+      return { ...actuales, [almacenId]: { ...filaActual, [campo]: valor } };
+    });
+  }
+
+  function guardar(existencia: ExistenciaFerreteria) {
+    const fila = valores[existencia.almacen_id] ?? valorFila(existencia);
+    setError(null);
+    setGuardandoId(existencia.almacen_id);
+
+    iniciar(async () => {
+      const resultado = await actualizarMinimosExistencia(productoId, {
+        almacen_id: existencia.almacen_id,
+        minimo: fila.minimo,
+        maximo: fila.maximo,
+      });
+      setGuardandoId(null);
+
+      if (!resultado.ok) {
+        setError(resultado.error);
+        return;
+      }
+
+      toast.add({ type: "success", title: `Mínimos guardados en ${existencia.almacen_nombre}` });
+      router.refresh();
+    });
+  }
+
   const columnas: readonly ColumnaLista<ExistenciaFerreteria>[] = [
     {
       clave: "almacen",
@@ -215,44 +240,150 @@ export function TablaExistencias({ existencias }: { readonly existencias: readon
       clave: "minimo",
       encabezado: "Mín.",
       alineacion: "derecha",
-      celda: (existencia) => formatoCantidad(existencia.minimo),
+      celda: (existencia) => {
+        if (!editando) return formatoCantidad(existencia.minimo);
+        const fila = valores[existencia.almacen_id] ?? valorFila(existencia);
+        return (
+          <Input
+            value={fila.minimo}
+            inputMode="decimal"
+            aria-label={`Mínimo en ${existencia.almacen_nombre}`}
+            className="ml-auto h-7 w-20 text-right tabular-nums"
+            disabled={pendiente}
+            onChange={(evento) => cambiarValor(existencia.almacen_id, "minimo", evento.target.value)}
+          />
+        );
+      },
     },
     {
       clave: "maximo",
       encabezado: "Máx.",
       alineacion: "derecha",
-      celda: (existencia) =>
-        existencia.maximo === null ? (
-          <span className="text-muted-foreground">—</span>
-        ) : (
-          formatoCantidad(existencia.maximo)
-        ),
+      celda: (existencia) => {
+        if (!editando) {
+          return existencia.maximo === null ? (
+            <span className="text-muted-foreground">—</span>
+          ) : (
+            formatoCantidad(existencia.maximo)
+          );
+        }
+        const fila = valores[existencia.almacen_id] ?? valorFila(existencia);
+        return (
+          <Input
+            value={fila.maximo}
+            inputMode="decimal"
+            aria-label={`Máximo en ${existencia.almacen_nombre}`}
+            className="ml-auto h-7 w-20 text-right tabular-nums"
+            disabled={pendiente}
+            onChange={(evento) => cambiarValor(existencia.almacen_id, "maximo", evento.target.value)}
+          />
+        );
+      },
     },
   ];
 
   return (
-    <TablaLista
-      columnas={columnas}
-      filas={existencias}
-      claveFila={(existencia) => existencia.almacen_id}
-      pie={
-        existencias.length > 1 ? (
-          <TableRow>
-            <TableCell className="pl-4 font-semibold">Total</TableCell>
-            <TableCell />
-            <TableCell />
-            <TableCell className="text-right font-semibold tabular-nums">
-              {formatoCantidad(sumarCantidades(existencias.map((existencia) => existencia.cantidad)))}
-            </TableCell>
-            <TableCell colSpan={2} />
-          </TableRow>
-        ) : undefined
-      }
-      vacio={{
-        titulo: "Sin existencias registradas por almacén",
-        descripcion: "Este producto todavía no tiene una fila de existencia en ningún almacén.",
-      }}
-    />
+    <div className="flex flex-col gap-2">
+      <div className="ring-foreground/10 overflow-hidden rounded-lg ring-1">
+        <TablaLista
+          columnas={columnas}
+          filas={existencias}
+          claveFila={(existencia) => existencia.almacen_id}
+          acciones={
+            editando
+              ? (existencia) => (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={pendiente}
+                    onClick={() => guardar(existencia)}
+                  >
+                    {guardandoId === existencia.almacen_id ? <Loader2 className="animate-spin" /> : null}
+                    Guardar
+                  </Button>
+                )
+              : undefined
+          }
+          pie={
+            existencias.length > 1 ? (
+              <TableRow>
+                <TableCell className="pl-4 font-semibold">Total</TableCell>
+                <TableCell />
+                <TableCell />
+                <TableCell className="text-right font-semibold tabular-nums">
+                  {formatoCantidad(sumarCantidades(existencias.map((existencia) => existencia.cantidad)))}
+                </TableCell>
+                <TableCell colSpan={editando ? 3 : 2} />
+              </TableRow>
+            ) : undefined
+          }
+          vacio={{
+            titulo: "Sin existencias registradas por almacén",
+            descripcion: "Este producto todavía no tiene una fila de existencia en ningún almacén.",
+          }}
+        />
+      </div>
+      {error ? (
+        <p role="alert" className="text-destructive text-xs">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function ExistenciasInventario({
+  ficha,
+  existencias,
+  puedeEscribir,
+  analisis,
+}: {
+  readonly ficha: FichaProducto;
+  readonly existencias: readonly ExistenciaFerreteria[];
+  readonly puedeEscribir: boolean;
+  readonly analisis: AnaliticaProducto;
+}) {
+  const [editando, setEditando] = useState(false);
+  const { producto, kardex } = ficha;
+
+  return (
+    <section className={cn(CLASE_SUBPANEL, "flex flex-col gap-4 p-4")}>
+      <TituloSeccion
+        accion={
+          puedeEscribir && existencias.length > 0 ? (
+            <Button type="button" variant="outline" size="sm" onClick={() => setEditando((valor) => !valor)}>
+              <SquarePen data-icon="inline-start" />
+              {editando ? "Terminar edición" : "Editar mín / máx"}
+            </Button>
+          ) : undefined
+        }
+      >
+        Existencias y mínimos por almacén
+      </TituloSeccion>
+      <div className="-mt-2 flex flex-wrap gap-x-6 gap-y-1 text-sm">
+        <span>
+          <span className="text-muted-foreground">Total en inventario: </span>
+          <span className="text-primary font-medium tabular-nums">{formatoCantidad(producto.cantidad)}</span>
+        </span>
+        <span>
+          <span className="text-muted-foreground">Valor del inventario: </span>
+          <span className="font-medium tabular-nums">
+            {formatoMoneda(dineroDesdeCentavos(analisis.rendimiento.valorInventarioCentavos))}
+          </span>
+        </span>
+        <span>
+          <span className="text-muted-foreground">Existencia inicial: </span>
+          <span className="font-medium tabular-nums">{formatoCantidad(kardex.existenciaInicial)}</span>
+        </span>
+      </div>
+      <TablaExistencias
+        key={editando ? "edicion" : "lectura"}
+        existencias={existencias}
+        productoId={producto.id}
+        editando={editando}
+      />
+    </section>
   );
 }
 
@@ -312,7 +443,7 @@ function ArchivosAdjuntos({
 function Contabilidad({ ficha }: { readonly ficha: FichaProducto }) {
   const { producto, cuentas } = ficha;
   return (
-    <section className="flex flex-col gap-4">
+    <section className={cn(CLASE_SUBPANEL, "flex flex-col gap-4 p-4")}>
       <TituloSeccion>Contabilidad</TituloSeccion>
       <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
         <ItemDato etiqueta="Cuenta de ventas">
@@ -331,30 +462,72 @@ function Contabilidad({ ficha }: { readonly ficha: FichaProducto }) {
   );
 }
 
+function CodigosUnidades({
+  codigosBarra,
+  unidadesMedida,
+}: {
+  readonly codigosBarra: readonly CodigoBarra[];
+  readonly unidadesMedida: readonly UnidadMedida[];
+}) {
+  return (
+    <div className="grid gap-6 xl:grid-cols-2">
+      <section className={cn(CLASE_SUBPANEL, "flex min-w-0 flex-col gap-3 p-4")}>
+        <TituloSeccion>Códigos de barra</TituloSeccion>
+        <div className="ring-foreground/10 overflow-hidden rounded-lg ring-1">
+          <TablaCodigos codigos={codigosBarra} unidades={unidadesMedida} />
+        </div>
+      </section>
+      <section className={cn(CLASE_SUBPANEL, "flex min-w-0 flex-col gap-3 p-4")}>
+        <TituloSeccion>Unidades de medida</TituloSeccion>
+        <div className="ring-foreground/10 overflow-hidden rounded-lg ring-1">
+          <TablaUnidades unidades={unidadesMedida} />
+        </div>
+      </section>
+    </div>
+  );
+}
+
 export function InformacionGeneral({
   ficha,
   puedeEscribir,
   datosFerreteria,
-  onVerExistencias,
+  existencias,
+  codigosBarra,
+  unidadesMedida,
+  analisis,
 }: {
   readonly ficha: FichaProducto;
   readonly puedeEscribir: boolean;
   readonly datosFerreteria: DatosFerreteriaProducto | null;
-  readonly onVerExistencias: () => void;
+  readonly existencias: readonly ExistenciaFerreteria[];
+  readonly codigosBarra: readonly CodigoBarra[];
+  readonly unidadesMedida: readonly UnidadMedida[];
+  readonly analisis: AnaliticaProducto;
 }) {
   const { producto } = ficha;
+
   return (
-    <div className="flex flex-col gap-8">
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <DatosProducto producto={producto} datosFerreteria={datosFerreteria} />
-        <TarjetaPrecio producto={producto} />
-      </div>
-      {producto.inventariable ? <Inventario ficha={ficha} onVerExistencias={onVerExistencias} /> : null}
+    <div className="flex flex-col gap-6">
+      {producto.inventariable ? (
+        <>
+          <ProyeccionStock analisis={analisis} kardex={ficha.kardex} cantidadActual={producto.cantidad} />
+          <MargenProveedores analisis={analisis} />
+          <RendimientoProducto analisis={analisis} inventariable={producto.inventariable} />
+          <ExistenciasInventario
+            ficha={ficha}
+            existencias={existencias}
+            puedeEscribir={puedeEscribir}
+            analisis={analisis}
+          />
+        </>
+      ) : null}
+      <DatosProducto producto={producto} datosFerreteria={datosFerreteria} />
       <div className="grid gap-6 lg:grid-cols-2">
         <ListasPrecios producto={producto} />
         <ArchivosAdjuntos ficha={ficha} puedeEscribir={puedeEscribir} />
       </div>
       <Contabilidad ficha={ficha} />
+      <CodigosUnidades codigosBarra={codigosBarra} unidadesMedida={unidadesMedida} />
     </div>
   );
 }
