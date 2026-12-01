@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { DocumentoPapel } from "@/components/documento-venta/documento-papel";
 import { VistaDocumentoVenta } from "@/components/documento-venta/vista-documento-venta";
 import { getPerfil } from "@/lib/auth/rol";
+import { estaEmisionEcfHabilitada } from "@/lib/ecf/estado-modulo";
 import { getFacturaVista } from "@/lib/facturacion/consultas";
 import { getPlantillaImpresion } from "@/lib/plantillas-impresion/consultas";
 
@@ -21,6 +22,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       tipo="factura"
       datos={datos}
       puedeEscribir={perfil.rol !== "lector"}
+      emisionEcfHabilitada={estaEmisionEcfHabilitada()}
       papel={
         <DocumentoPapel
           tipo="factura"

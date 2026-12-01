@@ -133,8 +133,10 @@ describe("helpers de emisión e-CF", () => {
 });
 
 describe("TarjetaEmisionEcf", () => {
-  function renderizar(envio: EnvioEcfFactura | null) {
-    return renderToStaticMarkup(createElement(TarjetaEmisionEcf, { factura, envio, contacto, puedeEscribir: true }));
+  function renderizar(envio: EnvioEcfFactura | null, emisionEcfHabilitada = true) {
+    return renderToStaticMarkup(
+      createElement(TarjetaEmisionEcf, { factura, envio, contacto, puedeEscribir: true, emisionEcfHabilitada }),
+    );
   }
 
   it("renderiza aceptado con filas, toggle y acciones principales", () => {
@@ -165,5 +167,20 @@ describe("TarjetaEmisionEcf", () => {
     expect(html).toContain("RNC inválido");
     expect(html).toContain("Reintentar emisión");
     expect(TarjetaEmisionEcf.toString()).toContain("Mostrar detalles");
+  });
+
+  it("mantiene visible la tarjeta pero avisa y deshabilita las acciones cuando el candado está apagado", () => {
+    const html = renderizar(envioBase({ estado: "rechazado" }), false);
+    expect(html).toContain("Información de emisión");
+    expect(html).toContain("La emisión electrónica está pausada por candado de servidor");
+    expect(html).toContain("ECF_EMISION_HABILITADA=ACTIVA");
+    expect(html).toContain("Reintentar emisión");
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>\s*Reintentar emisión/);
+  });
+
+  it("deshabilita la consulta de estado cuando el candado está apagado", () => {
+    const html = renderizar(envioBase({ estado: "en_proceso", url_qr: null }), false);
+    expect(html).toContain("Consultar estado en la DGII");
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>\s*Consultar estado en la DGII/);
   });
 });
