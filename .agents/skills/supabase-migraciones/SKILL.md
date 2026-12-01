@@ -5,7 +5,7 @@ description: Dónde viven las migraciones, cómo se nombran con timestamp UTC re
 
 # Migraciones de Supabase
 
-Viven en `supabase/migrations/`. El proyecto es **MEDOXIGAS-CONTABILIDAD** (`ljfdhrnvlsfaweuvnqxz`) y es la única base. La app solo usa `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Detalle de tablas y RPC: `supabase/AGENTS.md` y `docs/contrato-db.md` (revisa también las migraciones posteriores; esas guías pueden ir atrasadas).
+Viven en `supabase/migrations/`. El proyecto Supabase conserva el nombre heredado **MEDOXIGAS-CONTABILIDAD** (`ljfdhrnvlsfaweuvnqxz`, base única del repo `OXYMAT-FERRETERIA-ERP`). La app solo usa `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Detalle de tablas y RPC: `supabase/AGENTS.md` y `docs/contrato-db.md` (revisa también las migraciones posteriores; esas guías pueden ir atrasadas).
 
 ## Nombre del archivo
 

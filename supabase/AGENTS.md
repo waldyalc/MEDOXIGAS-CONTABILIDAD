@@ -1,6 +1,6 @@
 # Supabase — reglas para agentes
 
-Proyecto **MEDOXIGAS-CONTABILIDAD** (`ljfdhrnvlsfaweuvnqxz`, ca-central-1). Es la
+Proyecto Supabase **MEDOXIGAS-CONTABILIDAD** (`ljfdhrnvlsfaweuvnqxz`, ca-central-1; nombre heredado de la base de datos del repo `OXYMAT-FERRETERIA-ERP`). Es la
 **única base de datos**. Lo que escribas en local apunta al mismo proyecto si
 usas las claves de `.env.local`.
 Flujo contable en corto: `docs/motor-contable.md`. Contrato completo:
