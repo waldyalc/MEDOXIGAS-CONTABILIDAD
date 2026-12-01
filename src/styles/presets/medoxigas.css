@@ -14,20 +14,20 @@ value: medoxigas
   --primary: var(--brand-primary);
   --primary-foreground: #ffffff;
   --secondary: color-mix(in srgb, var(--primary) 10%, white);
-  --secondary-foreground: #0a2352;
+  --secondary-foreground: #7a2e0c;
   --muted: #eef2f9;
   --muted-foreground: #5b6b86;
   --accent: color-mix(in srgb, var(--primary) 10%, white);
-  --accent-foreground: #0a2352;
+  --accent-foreground: #7a2e0c;
   --destructive: #c62f2f;
   --border: #e2e8f0;
   --input: #dbe3f2;
   --ring: var(--brand-primary);
   --chart-1: var(--brand-primary);
-  --chart-2: #5b8def;
-  --chart-3: #0a2352;
+  --chart-2: #f39864;
+  --chart-3: #7a2e0c;
   --chart-4: #94a3b8;
-  --chart-5: #123c8c;
+  --chart-5: #d95c16;
   --sidebar: #ffffff;
   --sidebar-foreground: #12233f;
   --sidebar-primary: var(--brand-primary);
@@ -36,7 +36,7 @@ value: medoxigas
   --sidebar-accent-foreground: #0f172a;
   --sidebar-border: #e2e8f0;
   --sidebar-ring: var(--brand-primary);
-  --brand-dark: #0a2352;
+  --brand-dark: #7a2e0c;
 }
 
 .dark:root[data-theme-preset="medoxigas"] {
@@ -59,10 +59,10 @@ value: medoxigas
   --input: #22386a;
   --ring: var(--brand-primary-dark);
   --chart-1: var(--brand-primary-dark);
-  --chart-2: #8fb2ef;
+  --chart-2: #ffb07a;
   --chart-3: #d7e3fb;
   --chart-4: #64748b;
-  --chart-5: #5b8def;
+  --chart-5: #f39864;
   --sidebar: #0a2352;
   --sidebar-foreground: #e8eefb;
   --sidebar-primary: var(--brand-primary-dark);
@@ -71,5 +71,5 @@ value: medoxigas
   --sidebar-accent-foreground: #e8eefb;
   --sidebar-border: #22386a;
   --sidebar-ring: var(--brand-primary-dark);
-  --brand-dark: #0a2352;
+  --brand-dark: #7a2e0c;
 }

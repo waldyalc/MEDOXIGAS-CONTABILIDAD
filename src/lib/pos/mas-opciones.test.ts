@@ -64,7 +64,7 @@ describe("panel «Más opciones» del carrito POS", () => {
     expect(OVERLAY, "El cuerpo va sobre --pos-panel, como el resto del carrito").toContain("bg-pos-panel");
     expect(OVERLAY, "El encabezado debe decir «Más opciones»").toContain("Más opciones");
     expect(OVERLAY, "El panel debe usar los tokens --pos-* de marca, no --primary directo").not.toMatch(
-      /#1e56c7|(?:bg|text|border|ring)-primary\b/,
+      /#ee6c22|(?:bg|text|border|ring)-primary\b/,
     );
   });
 

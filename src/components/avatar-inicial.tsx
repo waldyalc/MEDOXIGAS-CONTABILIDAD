@@ -2,7 +2,7 @@ import { cn } from "cn";
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 
-const COLORES = ["#1e56c7", "#0f766e", "#b45309", "#7c3aed", "#be123c", "#0369a1", "#4d7c0f", "#a21caf"] as const;
+const COLORES = ["#ee6c22", "#0f766e", "#b45309", "#7c3aed", "#be123c", "#0369a1", "#4d7c0f", "#a21caf"] as const;
 
 function inicial(nombre: string | null | undefined, correo: string | null | undefined) {
   const fuente = nombre?.trim() || correo?.trim() || "";
