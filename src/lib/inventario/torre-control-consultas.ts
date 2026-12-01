@@ -6,14 +6,16 @@ import { createClient } from "@/lib/supabase/server";
 
 import {
   type CompraTorreEntrada,
+  calcularDiasHistoriaTorre,
   calcularTorreControl,
+  DIAS_HISTORIA_TORRE_CONTROL,
   type OpcionesTorreControl,
   restarDias,
   type TorreControl,
   type VentaTorreEntrada,
 } from "./torre-control";
 
-export const DIAS_HISTORIA_TORRE_CONTROL = 120;
+export { DIAS_HISTORIA_TORRE_CONTROL };
 
 interface ProductoFila {
   id: string;
@@ -58,6 +60,7 @@ interface LineaVentaFila {
 
 interface FacturaCompraEmbebida {
   fecha: string;
+  creado_en: string;
   estado: string;
 }
 
@@ -66,6 +69,7 @@ interface LineaCompraFila {
   cantidad: number;
   factor_base: number;
   costo: number;
+  orden: number;
   facturas_proveedor: FacturaCompraEmbebida;
 }
 
@@ -82,16 +86,18 @@ function centavosDb(valor: number): number {
 }
 
 /**
- * Carga el histórico mínimo de la torre: 120 días cubren la ventana operativa
- * de 60 días más sus 60 días anteriores para tendencia. Las líneas entran por
- * joins `!inner`, así las facturas anuladas y las fechas se filtran en servidor.
+ * Carga el histórico mínimo de la torre: al menos 120 días (60d + 60d para
+ * tendencia), extendiéndose automáticamente si `diasAbc` o `diasCapitalDormido`
+ * superan 120 días. Las líneas entran por joins `!inner`, filtrando anuladas y
+ * fechas en servidor.
  */
 export async function obtenerTorreControl(
   fechaCorte = hoyRD(),
   opciones: OpcionesTorreControl = {},
 ): Promise<TorreControl> {
   const supabase = await createClient();
-  const fechaDesde = restarDias(fechaCorte, DIAS_HISTORIA_TORRE_CONTROL - 1);
+  const diasHistoria = calcularDiasHistoriaTorre(opciones);
+  const fechaDesde = restarDias(fechaCorte, diasHistoria - 1);
 
   const [productosRes, existenciasRes, categoriasRes, ventasRes, comprasRes] = await Promise.all([
     paginarConsulta((inicio, fin) =>
@@ -137,7 +143,7 @@ export async function obtenerTorreControl(
     paginarConsulta((inicio, fin) =>
       supabase
         .from("facturas_proveedor_lineas")
-        .select("producto_id, cantidad, factor_base, costo, facturas_proveedor!inner(fecha, estado)")
+        .select("producto_id, cantidad, factor_base, costo, orden, facturas_proveedor!inner(fecha, creado_en, estado)")
         .neq("facturas_proveedor.estado", "anulada")
         .gte("facturas_proveedor.fecha", fechaDesde)
         .lte("facturas_proveedor.fecha", fechaCorte)
@@ -172,6 +178,8 @@ export async function obtenerTorreControl(
     compras.push({
       productoId: linea.producto_id,
       fecha: linea.facturas_proveedor.fecha,
+      creadoEn: linea.facturas_proveedor.creado_en,
+      ordenLinea: aNumero(linea.orden),
       cantidad: aNumero(linea.cantidad),
       factorBase: aNumero(linea.factor_base) || 1,
       costoUnitarioCentavos: centavosDb(linea.costo),

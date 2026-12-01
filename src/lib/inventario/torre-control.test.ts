@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import {
   type CompraTorreEntrada,
+  calcularDiasHistoriaTorre,
   calcularTorreControl,
   type DatosTorreControl,
   type ExistenciaTorreEntrada,
@@ -488,8 +489,51 @@ describe("lista de atención inmediata", () => {
   });
 });
 
-describe("fechas", () => {
+describe("fechas y cronología determinística", () => {
   test("restarDias calcula el inicio del histórico de 120 días de forma inclusiva", () => {
     expect(restarDias(CORTE, 119)).toBe("2026-08-04");
+  });
+
+  test("calcularDiasHistoriaTorre extiende el histórico cuando diasAbc o diasCapitalDormido superan 120d", () => {
+    expect(calcularDiasHistoriaTorre()).toBe(120);
+    expect(calcularDiasHistoriaTorre({ diasAbc: 90, diasCapitalDormido: 90 })).toBe(120);
+    expect(calcularDiasHistoriaTorre({ diasAbc: 365 })).toBe(365);
+    expect(calcularDiasHistoriaTorre({ diasCapitalDormido: 180 })).toBe(180);
+    expect(calcularDiasHistoriaTorre({ diasAbc: -10, diasCapitalDormido: 0 })).toBe(120);
+  });
+
+  test("desempata compras del mismo día usando creadoEn y ordenLinea aunque lleguen en orden inverso", () => {
+    const resultado = calcularTorreControl(
+      datos({
+        productos: [producto("mismo-dia", { cantidad: 10, precioCentavos: 10_000, costoCentavos: 7_500 })],
+        compras: [
+          // Llega primero en el arreglo (p.ej. UUID menor), pero se creó después con costo más alto que rompe el margen (<15%).
+          {
+            productoId: "mismo-dia",
+            fecha: "2026-11-30",
+            creadoEn: "2026-11-30T15:00:00.000Z",
+            ordenLinea: 2,
+            cantidad: 5,
+            factorBase: 1,
+            costoUnitarioCentavos: 9_000,
+          },
+          {
+            productoId: "mismo-dia",
+            fecha: "2026-11-30",
+            creadoEn: "2026-11-30T09:00:00.000Z",
+            ordenLinea: 1,
+            cantidad: 5,
+            factorBase: 1,
+            costoUnitarioCentavos: 7_500,
+          },
+        ],
+      }),
+    );
+
+    expect(resultado.kpis.alertasMargen.cantidadSkus).toBe(1);
+    const alerta = resultado.kpis.alertasMargen.productos[0];
+    expect(alerta?.ultimoCostoCompraCentavos).toBe(9_000);
+    expect(alerta?.costoCompraSubio).toBe(true);
+    expect(alerta?.margenConUltimoCostoPct).toBe(10);
   });
 });

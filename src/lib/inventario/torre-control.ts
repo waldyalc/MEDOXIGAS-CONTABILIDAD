@@ -4,6 +4,7 @@ export type VentanaControl = (typeof VENTANAS_CONTROL)[number];
 export const UMBRAL_MARGEN_PCT_DEFECTO = 15;
 export const DIAS_CAPITAL_DORMIDO_DEFECTO = 90;
 export const DIAS_ABC_DEFECTO = 90;
+export const DIAS_HISTORIA_TORRE_CONTROL = 120;
 export const VENTANA_OPERATIVA_DEFECTO: VentanaControl = 30;
 
 const MS_POR_DIA = 86_400_000;
@@ -53,6 +54,10 @@ export interface VentaTorreEntrada {
 export interface CompraTorreEntrada {
   productoId: string;
   fecha: string;
+  /** Timestamp ISO de creación de la factura de proveedor para desempatar compras del mismo día. */
+  creadoEn?: string | null;
+  /** Orden de línea dentro de la factura de proveedor para desempate determinístico. */
+  ordenLinea?: number | null;
   /** Cantidad comprada en la unidad de la línea; `factorBase` la convierte a unidad base. */
   cantidad: number;
   factorBase: number;
@@ -286,6 +291,8 @@ interface VentaInterna {
 
 interface CompraInterna {
   fechaMs: number;
+  creadoEnMs: number | null;
+  ordenLinea: number;
   cantidadBase: number;
   costoUnitarioBaseCentavos: number;
   orden: number;
@@ -468,8 +475,13 @@ function prepararCompras(compras: readonly CompraTorreEntrada[]): Map<string, Co
     if (!compra.productoId || ms === null || base <= 0 || costo <= 0) return;
 
     const cantidadLinea = cantidadPositiva(compra.cantidad);
+    const creadoEnMs = compra.creadoEn ? Date.parse(compra.creadoEn) : Number.NaN;
+    const ordenLinea =
+      compra.ordenLinea != null && Number.isFinite(compra.ordenLinea) ? Math.trunc(compra.ordenLinea) : 0;
     const normalizada: CompraInterna = {
       fechaMs: ms,
+      creadoEnMs: Number.isFinite(creadoEnMs) ? creadoEnMs : null,
+      ordenLinea,
       cantidadBase: base,
       costoUnitarioBaseCentavos: Math.max(1, Math.round((costo * cantidadLinea) / base)),
       orden,
@@ -623,11 +635,20 @@ function prioridadAtencion(etiquetas: readonly EtiquetaAtencion[]): number {
   return 4;
 }
 
+function compararComprasCronologico(a: CompraInterna, b: CompraInterna): number {
+  if (a.fechaMs !== b.fechaMs) return a.fechaMs - b.fechaMs;
+  if (a.creadoEnMs !== null && b.creadoEnMs !== null && a.creadoEnMs !== b.creadoEnMs) {
+    return a.creadoEnMs - b.creadoEnMs;
+  }
+  if (a.ordenLinea !== b.ordenLinea) return a.ordenLinea - b.ordenLinea;
+  return a.orden - b.orden;
+}
+
 function ultimaCompra(compras: readonly CompraInterna[]): {
   ultimoCostoCentavos: number | null;
   costoCompraSubio: boolean;
 } {
-  const ordenadas = [...compras].sort((a, b) => a.fechaMs - b.fechaMs || a.orden - b.orden);
+  const ordenadas = [...compras].sort(compararComprasCronologico);
   const ultima = ordenadas.at(-1);
   const anterior = ordenadas.at(-2);
 
@@ -995,6 +1016,16 @@ function calcularAtencionInmediata(
         compararNombre(a.nombre, b.nombre) ||
         a.productoId.localeCompare(b.productoId),
     );
+}
+
+/**
+ * Calcula los días mínimos de histórico que debe cargar el servidor para cubrir
+ * las ventanas operativas (60d + 60d = 120d), `diasCapitalDormido` y `diasAbc`.
+ */
+export function calcularDiasHistoriaTorre(opciones: OpcionesTorreControl = {}): number {
+  const diasCapitalDormido = enteroPositivo(opciones.diasCapitalDormido, DIAS_CAPITAL_DORMIDO_DEFECTO);
+  const diasAbc = enteroPositivo(opciones.diasAbc, DIAS_ABC_DEFECTO);
+  return Math.max(DIAS_HISTORIA_TORRE_CONTROL, diasCapitalDormido, diasAbc);
 }
 
 export function calcularTorreControl(datos: DatosTorreControl, opciones: OpcionesTorreControl = {}): TorreControl {
