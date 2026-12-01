@@ -316,9 +316,9 @@ function EncabezadoPaso({ paso, modalidad }: { paso: PasoHabilitacion; modalidad
 
 function FilaDato({ etiqueta, valor }: { etiqueta: string; valor: string | null }) {
   return (
-    <div className="grid gap-1 py-2 sm:grid-cols-[150px_1fr] sm:gap-3">
+    <div className="grid gap-1 py-2 sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-3">
       <dt className="text-muted-foreground text-xs font-medium tracking-wide uppercase">{etiqueta}</dt>
-      <dd className="text-sm font-medium">{textoOGuion(valor)}</dd>
+      <dd className="min-w-0 text-sm font-medium break-words">{textoOGuion(valor)}</dd>
     </div>
   );
 }
@@ -535,24 +535,27 @@ function PasoCertificado({
               <BadgeCertificadoServidor config={config} />
             </div>
           </CardHeader>
-          <CardContent className="grid gap-4 lg:grid-cols-[1fr_280px]">
-            <dl className="divide-border divide-y">
+          <CardContent className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_260px]">
+            <dl className="divide-border min-w-0 divide-y">
               <FilaDato etiqueta="Titular" valor={config?.certTitular ?? null} />
-              <FilaDato etiqueta="Número de serie" valor={config?.certNumeroSerie ?? null} />
+              <div className="grid gap-1 py-2 sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-3">
+                <dt className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Número de serie</dt>
+                <dd className="min-w-0 font-mono text-xs break-all">{config?.certNumeroSerie ?? "Sin configurar"}</dd>
+              </div>
               <FilaDato
                 etiqueta="Válido hasta"
                 valor={config ? formatearFechaCertificado(config.certValidoHasta) : null}
               />
-              <div className="grid gap-1 py-2 sm:grid-cols-[150px_1fr] sm:gap-3">
+              <div className="grid gap-1 py-2 sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-3">
                 <dt className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Huella SHA-256</dt>
-                <dd className="font-mono text-xs break-all">{config?.certHuellaSha256 ?? "Sin configurar"}</dd>
+                <dd className="min-w-0 font-mono text-xs break-all">{config?.certHuellaSha256 ?? "Sin configurar"}</dd>
               </div>
               <FilaDato
                 etiqueta="Ambiente guardado"
                 valor={config ? ETIQUETA_AMBIENTE[ambienteUiDesdeServidor(config.ambiente)] : null}
               />
             </dl>
-            <div className="flex flex-col justify-between gap-4 rounded-xl border p-4">
+            <div className="flex min-w-0 flex-col justify-between gap-4 rounded-xl border p-4">
               <div>
                 <p className="text-sm font-medium">Activar emisión e-CF</p>
                 <p className="text-muted-foreground mt-1 text-xs">
