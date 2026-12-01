@@ -188,15 +188,18 @@ function agruparPorDia(filas: readonly FilaKardex[]): Map<string, MovimientoDia>
 
   for (const fila of filas) {
     const fecha = fila.fecha.slice(0, 10);
+    const fin = cantidadACentesimas(fila.existencia);
     const actual = movimientos.get(fecha) ?? {
       ventasCentesimas: 0,
       comprasCentesimas: 0,
-      existenciaFinCentesimas: 0,
+      existenciaFinCentesimas: fin,
+      maxExistenciaCentesimas: fin,
     };
 
     if (fila.tipo === "venta") actual.ventasCentesimas += cantidadACentesimas(fila.salida);
     if (fila.tipo === "compra") actual.comprasCentesimas += cantidadACentesimas(fila.entrada);
-    actual.existenciaFinCentesimas = cantidadACentesimas(fila.existencia);
+    actual.existenciaFinCentesimas = fin;
+    actual.maxExistenciaCentesimas = Math.max(actual.maxExistenciaCentesimas ?? fin, fin);
     movimientos.set(fecha, actual);
   }
 
@@ -332,6 +335,63 @@ function construirDiasDesdeMovimientos(
   return dias;
 }
 
+function filasLegacyPrevias(kardex: ResultadoKardex, reales: readonly MovimientoInventarioFicha[]): FilaKardex[] {
+  const primeraFechaMov = reales[0]?.fecha.slice(0, 10);
+  const origenesEnMovimientos = new Set(reales.map((mov) => mov.origenId).filter((id): id is string => Boolean(id)));
+  const filas = filasOrdenadas(kardex.filas);
+  if (!primeraFechaMov) return filas;
+
+  return filas.filter(
+    (fila) => fila.fecha.slice(0, 10) < primeraFechaMov && !origenesEnMovimientos.has(fila.documentoId),
+  );
+}
+
+function construirDiasCombinados(
+  kardex: ResultadoKardex,
+  reales: readonly MovimientoInventarioFicha[],
+  inicio: string,
+  hoy: string,
+): DiaInventario[] {
+  const primeraFechaMov = reales[0]?.fecha.slice(0, 10);
+  const legacy = filasLegacyPrevias(kardex, reales);
+  if (!primeraFechaMov || legacy.length === 0) {
+    return construirDiasDesdeMovimientos(reales, inicio, hoy);
+  }
+
+  const porDiaLegacy = agruparPorDia(legacy);
+  const anulaciones = indexarAnulaciones(reales);
+  const porDiaMov = agruparMovimientosPorDia(reales, anulaciones);
+  const stockInicioMov = existenciaInicialMovimientos(reales, primeraFechaMov);
+  let existencia =
+    inicio < primeraFechaMov
+      ? existenciaAlInicio(kardex, legacy, inicio)
+      : existenciaInicialMovimientos(reales, inicio);
+
+  const dias: DiaInventario[] = [];
+  for (let fecha = inicio; fecha <= hoy; fecha = sumarDias(fecha, 1)) {
+    const esTramoReal = fecha >= primeraFechaMov;
+    const inicioDia = fecha === primeraFechaMov ? stockInicioMov : existencia;
+    const movimiento = esTramoReal ? porDiaMov.get(fecha) : porDiaLegacy.get(fecha);
+    const entradasCentesimas = movimiento?.comprasCentesimas ?? 0;
+
+    existencia = movimiento ? movimiento.existenciaFinCentesimas : inicioDia;
+
+    const picoExistencia = Math.max(inicioDia, movimiento?.maxExistenciaCentesimas ?? inicioDia);
+
+    dias.push({
+      fecha,
+      ventasCentesimas: movimiento?.ventasCentesimas ?? 0,
+      devolucionesCentesimas: movimiento?.devolucionesCentesimas ?? 0,
+      comprasCentesimas: entradasCentesimas,
+      existenciaInicioCentesimas: inicioDia,
+      existenciaFinCentesimas: existencia,
+      disponible: picoExistencia > 0,
+    });
+  }
+
+  return dias;
+}
+
 function construirDiasInventario(
   kardex: ResultadoKardex,
   inicio: string,
@@ -339,7 +399,7 @@ function construirDiasInventario(
   movimientosInventario?: readonly MovimientoInventarioFicha[],
 ): DiaInventario[] {
   const reales = movimientosInventario ? movimientosRealesOrdenados(movimientosInventario) : [];
-  if (reales.length > 0) return construirDiasDesdeMovimientos(reales, inicio, hoy);
+  if (reales.length > 0) return construirDiasCombinados(kardex, reales, inicio, hoy);
 
   const filas = filasOrdenadas(kardex.filas);
   const movimientos = agruparPorDia(filas);
@@ -353,17 +413,31 @@ function construirDiasInventario(
 
     if (movimiento) existencia = movimiento.existenciaFinCentesimas;
 
+    const picoExistencia = Math.max(inicioDia, movimiento?.maxExistenciaCentesimas ?? inicioDia);
+
     dias.push({
       fecha,
       ventasCentesimas: movimiento?.ventasCentesimas ?? 0,
       comprasCentesimas,
       existenciaInicioCentesimas: inicioDia,
       existenciaFinCentesimas: existencia,
-      disponible: inicioDia > 0 || comprasCentesimas > 0,
+      disponible: picoExistencia > 0,
     });
   }
 
   return dias;
+}
+
+function fechaMayor(a: string | null, b: string | null): string | null {
+  if (!a) return b;
+  if (!b) return a;
+  return a >= b ? a : b;
+}
+
+function fechaMenor(a: string | null, b: string | null): string | null {
+  if (!a) return b;
+  if (!b) return a;
+  return a <= b ? a : b;
 }
 
 export function calcularRitmoVentas(
@@ -373,14 +447,17 @@ export function calcularRitmoVentas(
 ): RitmoVentasProducto {
   const inicio = sumarDias(hoy, -(DIAS_HISTORIA_VELOCIDAD - 1));
   const dias = construirDiasInventario(kardex, inicio, hoy, movimientosInventario);
-  const filas = filasOrdenadas(kardex.filas);
-  const ventas = filas.filter((fila) => fila.tipo === "venta");
   const reales = movimientosInventario ? movimientosRealesOrdenados(movimientosInventario) : [];
+  const legacy = reales.length > 0 ? filasLegacyPrevias(kardex, reales) : filasOrdenadas(kardex.filas);
+  const ventasLegacy = legacy.filter((fila) => fila.tipo === "venta");
   const anulaciones = indexarAnulaciones(reales);
   const ventasReales = reales.filter((mov) => esVentaEfectiva(mov, anulaciones));
-  const ultimaVenta = ventasReales.at(-1)?.fecha.slice(0, 10) ?? ventas.at(-1)?.fecha.slice(0, 10) ?? null;
-  const primeraFecha = reales[0]?.fecha.slice(0, 10) ?? filas[0]?.fecha.slice(0, 10) ?? null;
-  const ventasDocumentos = ventas.length > 0 ? ventas.length : ventasReales.length;
+  const ultimaVenta = fechaMayor(
+    ventasLegacy.at(-1)?.fecha.slice(0, 10) ?? null,
+    ventasReales.at(-1)?.fecha.slice(0, 10) ?? null,
+  );
+  const primeraFecha = fechaMenor(legacy[0]?.fecha.slice(0, 10) ?? null, reales[0]?.fecha.slice(0, 10) ?? null);
+  const ventasDocumentos = ventasLegacy.length + ventasReales.length;
 
   let ventasBrutasCentesimas = 0;
   let devolucionesCentesimas = 0;

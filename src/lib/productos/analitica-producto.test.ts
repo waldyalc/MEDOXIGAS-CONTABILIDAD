@@ -17,6 +17,7 @@ const HOY = "2026-11-30";
 
 function filaKardex({
   tipo,
+  documentoId,
   fecha,
   entrada = 0,
   salida = 0,
@@ -26,6 +27,7 @@ function filaKardex({
   terceroNombre = "Proveedor principal",
 }: {
   tipo: "venta" | "compra";
+  documentoId?: string;
   fecha: string;
   entrada?: number;
   salida?: number;
@@ -36,7 +38,7 @@ function filaKardex({
 }): FilaKardex {
   return {
     tipo,
-    documentoId: `${tipo}-${fecha}-${entrada}-${salida}`,
+    documentoId: documentoId ?? `${tipo}-${fecha}-${entrada}-${salida}`,
     numero: 1,
     ncf: null,
     fecha,
@@ -511,5 +513,70 @@ describe("normalización a unidad base e historial real de movimientos", () => {
     expect(ritmo.ventasCentesimas).toBe(2000);
     expect(ritmo.ventasDocumentos).toBe(1);
     expect(ritmo.ultimaVenta).toBe("2026-11-26");
+  });
+
+  it("fusiona ventas legacy del kardex previas a movimientos_inventario con movimientos reales posteriores sin duplicar", () => {
+    const kardexMixto: ResultadoKardex = {
+      existenciaInicial: 100,
+      filas: [
+        // 2 ventas legacy anteriores a la fecha de inicio de movimientos_inventario (26 nov)
+        filaKardex({ tipo: "venta", documentoId: "fac-legacy-1", fecha: "2026-11-10", salida: 15, existencia: 85 }),
+        filaKardex({ tipo: "venta", documentoId: "fac-legacy-2", fecha: "2026-11-20", salida: 25, existencia: 60 }),
+        // 1 venta posterior ya presente también en movimientos_inventario -> NO debe duplicarse
+        filaKardex({ tipo: "venta", documentoId: "fac-real-3", fecha: "2026-11-28", salida: 10, existencia: 45 }),
+      ],
+    };
+
+    const movimientosReales: MovimientoInventarioFicha[] = [
+      {
+        fecha: "2026-11-26",
+        creadoEn: "2026-11-26T09:00:00Z",
+        tipo: "salida",
+        origenTipo: "ajuste_inventario",
+        origenId: "aj-merma",
+        cantidad: 5,
+        cantidadAntes: 60,
+        cantidadDespues: 55,
+        costoUnitario: 390,
+        esRecosteo: false,
+      },
+      {
+        fecha: "2026-11-28",
+        creadoEn: "2026-11-28T11:00:00Z",
+        tipo: "salida",
+        origenTipo: "factura",
+        origenId: "fac-real-3",
+        cantidad: 10,
+        cantidadAntes: 55,
+        cantidadDespues: 45,
+        costoUnitario: 390,
+        esRecosteo: false,
+      },
+    ];
+
+    const ritmo = calcularRitmoVentas(kardexMixto, HOY, movimientosReales);
+
+    // 15 + 25 (legacy) + 10 (real) = 50 unidades netas sin duplicar fac-real-3
+    expect(ritmo.ventasCentesimas).toBe(5000);
+    expect(ritmo.ventasDocumentos).toBe(3);
+    expect(ritmo.historiaSuficiente).toBe(true);
+    expect(ritmo.ultimaVenta).toBe("2026-11-28");
+
+    const serie = construirSerieProyeccion({
+      kardex: kardexMixto,
+      movimientosInventario: movimientosReales,
+      cantidadActual: 45,
+      ritmoDiarioCentesimas: ritmo.ritmoDiarioCentesimas,
+      minimoTotal: 20,
+      maximoTotal: 100,
+      hoy: HOY,
+      diasProyeccion: 14,
+      diasHistorial: 22,
+      escenario: "sin-pedir",
+    });
+
+    expect(serie.find((p) => p.fecha === "2026-11-10")?.historial).toBe(85);
+    expect(serie.find((p) => p.fecha === "2026-11-26")?.historial).toBe(55);
+    expect(serie.find((p) => p.fecha === "2026-11-28")?.historial).toBe(45);
   });
 });
