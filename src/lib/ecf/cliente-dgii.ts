@@ -1,4 +1,5 @@
 import { endpointsDgii } from "./endpoints";
+import { asegurarEmisionEcfHabilitada } from "./estado-modulo";
 import { firmarXmlDsig } from "./firma";
 import type { AmbienteEcf, EstadoDgii } from "./tipos";
 
@@ -75,6 +76,7 @@ function fetchPorDefecto(url: string, init?: RequestInit): Promise<Response> {
 }
 
 function asegurarAmbientePermitido(ambiente: AmbienteEcf, confirmarProduccion?: boolean): void {
+  asegurarEmisionEcfHabilitada();
   if (ambiente === "ecf" && confirmarProduccion !== true) {
     throw new Error("El envío al ambiente productivo e-CF de DGII requiere confirmarProduccion: true");
   }

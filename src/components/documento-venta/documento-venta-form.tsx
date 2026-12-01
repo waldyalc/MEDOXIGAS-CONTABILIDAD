@@ -109,6 +109,8 @@ interface Props {
   vistaNumero?: PrevisualizacionNumero;
   /** Numeraciones para previsualizar el NCF antes de guardar (solo facturas). */
   numeraciones?: Numeracion[];
+  /** Candado de servidor: solo si está activo la factura electrónica intenta emitirse al guardar. */
+  emisionEcfHabilitada?: boolean;
 }
 
 interface OpcionSelect {
@@ -1346,6 +1348,7 @@ export function DocumentoVentaForm({
   numeroActual,
   vistaNumero,
   numeraciones,
+  emisionEcfHabilitada = false,
 }: Props) {
   const router = useRouter();
   const inicial = estadoInicialDocumento(valoresIniciales, fechaHoy, notasIniciales, terminosIniciales);
@@ -1529,7 +1532,7 @@ export function DocumentoVentaForm({
         return;
       }
 
-      if (facturaElectronica) {
+      if (facturaElectronica && emisionEcfHabilitada) {
         const emision = await emitirFacturaEcfAction(resultado.id);
         if (!emision.ok) toast.add({ type: "error", title: "No se pudo emitir a la DGII", description: emision.error });
       }
@@ -1674,7 +1677,7 @@ export function DocumentoVentaForm({
         </Button>
       </FormActions>
 
-      {pendiente && facturaElectronica ? <CargaEmisionEcf /> : null}
+      {pendiente && facturaElectronica && emisionEcfHabilitada ? <CargaEmisionEcf /> : null}
 
       <VistaPreviaDocumento
         abierto={vistaPreviaAbierta}

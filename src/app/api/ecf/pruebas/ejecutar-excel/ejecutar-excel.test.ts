@@ -1,12 +1,27 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ConsultarResultadoDgiiArgs, ResultadoConsultaDgii } from "@/lib/ecf/cliente-dgii";
 import type { CasoExcelDgii, DocumentoEcfInput, EstadoDgii, TipoEcf } from "@/lib/ecf/tipos";
+
+const mocks = vi.hoisted(() => ({
+  consultarResultadoDgii: vi.fn(),
+  enviarEcf: vi.fn(),
+  getRol: vi.fn(),
+  obtenerToken: vi.fn(),
+}));
+
+vi.mock("@/lib/auth/rol", () => ({ getRol: mocks.getRol }));
+vi.mock("@/lib/ecf/cliente-dgii", () => ({
+  consultarResultadoDgii: mocks.consultarResultadoDgii,
+  enviarEcfDgii: mocks.enviarEcf,
+  obtenerTokenDgii: mocks.obtenerToken,
+}));
 
 import {
   consultarResultadoFinalDgii,
   formatearFechaHoraRdActual,
   ordenarCasosPorDependencia,
+  POST,
   resultadoDesdeEnvioAceptado,
 } from "./route";
 
@@ -247,6 +262,48 @@ describe("consultarResultadoFinalDgii", () => {
     expect(resultado.agotado).toBe(true);
     expect(conteo.llamadas).toBe(3);
     expect(esperas).toEqual([1500, 1500]);
+  });
+});
+
+describe("candado de emisión del endpoint Excel", () => {
+  let valorPrevioEmisionHabilitada: string | undefined;
+
+  beforeEach(() => {
+    valorPrevioEmisionHabilitada = process.env.ECF_EMISION_HABILITADA;
+    delete process.env.ECF_EMISION_HABILITADA;
+    mocks.getRol.mockResolvedValue("admin");
+  });
+
+  afterEach(() => {
+    if (valorPrevioEmisionHabilitada === undefined) delete process.env.ECF_EMISION_HABILITADA;
+    else process.env.ECF_EMISION_HABILITADA = valorPrevioEmisionHabilitada;
+  });
+
+  it("devuelve 403 en enviar_testecf cuando el candado está apagado sin tocar DGII", async () => {
+    const form = new FormData();
+    form.append(
+      "archivoExcel",
+      new File(["contenido"], "pruebas-dgii.xlsx", {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      }),
+    );
+    form.append("modo", "enviar_testecf");
+    form.append("ambiente", "testecf");
+    form.append("rncEmisor", "131488791");
+    form.append("razonSocial", "OXYMAT, SRL");
+
+    const response = await POST(
+      new Request("https://medoxigas.test/api/ecf/pruebas/ejecutar-excel", { method: "POST", body: form }),
+    );
+    const data = (await response.json()) as { ok: boolean; error?: string };
+
+    expect(response.status).toBe(403);
+    expect(data.ok).toBe(false);
+    expect(data.error).toContain("candado de servidor");
+    expect(data.error).toContain("ECF_EMISION_HABILITADA=ACTIVA");
+    expect(mocks.obtenerToken).not.toHaveBeenCalled();
+    expect(mocks.enviarEcf).not.toHaveBeenCalled();
+    expect(mocks.consultarResultadoDgii).not.toHaveBeenCalled();
   });
 });
 

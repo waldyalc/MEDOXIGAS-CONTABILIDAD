@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { consultarResultadoDgii, enviarEcfDgii, type FetchEcf, obtenerTokenDgii } from "./cliente-dgii";
 import { construirUrlQrDgii, construirUrlsServiciosPropios, endpointsDgii } from "./endpoints";
@@ -710,6 +710,18 @@ describe("certificados, firma XMLDSig y cifrado", () => {
 });
 
 describe("cliente DGII", () => {
+  let valorPrevioEmisionHabilitada: string | undefined;
+
+  beforeEach(() => {
+    valorPrevioEmisionHabilitada = process.env.ECF_EMISION_HABILITADA;
+    process.env.ECF_EMISION_HABILITADA = "ACTIVA";
+  });
+
+  afterEach(() => {
+    if (valorPrevioEmisionHabilitada === undefined) delete process.env.ECF_EMISION_HABILITADA;
+    else process.env.ECF_EMISION_HABILITADA = valorPrevioEmisionHabilitada;
+  });
+
   function parPrueba() {
     return generarCertificadoPruebaAutocontenido("131999999", "EMPRESA DE PRUEBA SRL");
   }

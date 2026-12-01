@@ -105,11 +105,13 @@ export function TarjetaEmisionEcf({
   envio,
   contacto,
   puedeEscribir,
+  emisionEcfHabilitada = false,
 }: {
   factura: FacturaDetalle;
   envio: EnvioEcfFactura | null;
   contacto: ContactoResumen;
   puedeEscribir: boolean;
+  emisionEcfHabilitada?: boolean;
 }) {
   const router = useRouter();
   const [expandido, setExpandido] = useState(true);
@@ -138,6 +140,10 @@ export function TarjetaEmisionEcf({
   const xmlDisponible = envio?.tiene_xml === true;
 
   async function emitir() {
+    if (!emisionEcfHabilitada) {
+      setError("La emisión electrónica está pausada por candado de servidor (solo consulta).");
+      return;
+    }
     setError(null);
     setEnviando(true);
     try {
@@ -155,6 +161,10 @@ export function TarjetaEmisionEcf({
   }
 
   async function consultar() {
+    if (!emisionEcfHabilitada) {
+      setError("La consulta electrónica está pausada por candado de servidor (solo consulta).");
+      return;
+    }
     setError(null);
     setConsultando(true);
     try {
@@ -199,6 +209,15 @@ export function TarjetaEmisionEcf({
 
       {expandido ? (
         <div className="mt-4">
+          {!emisionEcfHabilitada ? (
+            <Alert className="mb-4 border-amber-700/20 bg-amber-50 text-amber-950 dark:border-amber-900 dark:bg-amber-950/35 dark:text-amber-100">
+              <AlertDescription>
+                La emisión electrónica está pausada por candado de servidor (solo consulta). Los envíos y las consultas
+                salientes hacia la DGII permanecen bloqueados hasta que se habilite ECF_EMISION_HABILITADA=ACTIVA en el
+                servidor.
+              </AlertDescription>
+            </Alert>
+          ) : null}
           {enProceso ? <ProgresoEmision /> : null}
           {error ? (
             <Alert variant="destructive" className="mb-4">
@@ -266,7 +285,7 @@ export function TarjetaEmisionEcf({
                 type="button"
                 variant="outline"
                 className="h-9 rounded-lg"
-                disabled={consultando}
+                disabled={consultando || !emisionEcfHabilitada}
                 onClick={() => void consultar()}
               >
                 {consultando ? <Loader2 className="animate-spin" /> : null}
@@ -275,7 +294,12 @@ export function TarjetaEmisionEcf({
             ) : null}
 
             {puedeEmitir ? (
-              <Button type="button" className="h-9 rounded-lg" disabled={enviando} onClick={() => void emitir()}>
+              <Button
+                type="button"
+                className="h-9 rounded-lg"
+                disabled={enviando || !emisionEcfHabilitada}
+                onClick={() => void emitir()}
+              >
                 {enviando ? <Loader2 className="animate-spin" /> : null}
                 {envio?.estado === "rechazado" || envio?.estado === "error_red"
                   ? "Reintentar emisión"

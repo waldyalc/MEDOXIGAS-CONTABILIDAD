@@ -7,6 +7,7 @@ import type {
 import { getRol } from "@/lib/auth/rol";
 import { enviarAprobacionComercialDgii, obtenerTokenDgii } from "@/lib/ecf/cliente-dgii";
 import { cargarCredencialesEcfServidor } from "@/lib/ecf/config-servidor";
+import { estaEmisionEcfHabilitada, MENSAJE_ECF_EMISION_DESHABILITADA } from "@/lib/ecf/estado-modulo";
 import { parsearExcelAcecfDgii } from "@/lib/ecf/excel-acecf";
 import { firmarXmlDsig } from "@/lib/ecf/firma";
 import { leerCertificadoPkcs12 } from "@/lib/ecf/pkcs12";
@@ -620,6 +621,9 @@ export async function POST(request: Request) {
 
   const entrada = validarEntrada(form);
   if ("error" in entrada) return jsonError(entrada.error, entrada.status);
+  if (entrada.modo === "enviar_dgii" && !estaEmisionEcfHabilitada()) {
+    return jsonError(MENSAJE_ECF_EMISION_DESHABILITADA, 403);
+  }
 
   let casos: CasoExcelAcecfDgii[];
   try {

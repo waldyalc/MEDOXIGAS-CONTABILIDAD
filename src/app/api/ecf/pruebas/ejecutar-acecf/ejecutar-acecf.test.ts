@@ -1,5 +1,5 @@
 import ExcelJS from "exceljs";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
   ResumenEnvioAcecf,
@@ -293,7 +293,11 @@ async function postExcelSintetico(args: {
   );
 }
 
+let valorPrevioEmisionHabilitada: string | undefined;
+
 beforeEach(() => {
+  valorPrevioEmisionHabilitada = process.env.ECF_EMISION_HABILITADA;
+  process.env.ECF_EMISION_HABILITADA = "ACTIVA";
   vi.resetAllMocks();
   mocks.getRol.mockResolvedValue("admin");
   mocks.cargarCredenciales.mockResolvedValue({
@@ -315,6 +319,11 @@ beforeEach(() => {
     mensajes: ["Aprobación comercial recibida"],
   });
   usarSupabase([]);
+});
+
+afterEach(() => {
+  if (valorPrevioEmisionHabilitada === undefined) delete process.env.ECF_EMISION_HABILITADA;
+  else process.env.ECF_EMISION_HABILITADA = valorPrevioEmisionHabilitada;
 });
 
 describe("seguridad y contrato multipart del endpoint ACECF", () => {
@@ -352,6 +361,21 @@ describe("seguridad y contrato multipart del endpoint ACECF", () => {
       expect(data.error).toMatch(/nunca puede apuntar a Producción \(ecf\)/i);
     }
     expect(mocks.createClient).not.toHaveBeenCalled();
+  });
+
+  it("devuelve 403 en enviar_dgii cuando el candado de emisión está apagado sin tocar DGII", async () => {
+    delete process.env.ECF_EMISION_HABILITADA;
+
+    const response = await postExcelSintetico({ cantidad: 1, modo: "enviar_dgii" });
+    const data = await jsonComo<{ ok: boolean; error?: string }>(response);
+
+    expect(response.status).toBe(403);
+    expect(data.ok).toBe(false);
+    expect(data.error).toContain("candado de servidor");
+    expect(data.error).toContain("ECF_EMISION_HABILITADA=ACTIVA");
+    expect(mocks.createClient).not.toHaveBeenCalled();
+    expect(mocks.obtenerToken).not.toHaveBeenCalled();
+    expect(mocks.enviarAprobacion).not.toHaveBeenCalled();
   });
 
   it("devuelve 400 cuando falta el Excel o no es .xlsx", async () => {

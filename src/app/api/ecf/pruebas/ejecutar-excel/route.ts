@@ -12,6 +12,7 @@ import {
 } from "@/lib/ecf/cliente-dgii";
 import { cargarCredencialesEcfServidor } from "@/lib/ecf/config-servidor";
 import { construirUrlQrDgii } from "@/lib/ecf/endpoints";
+import { estaEmisionEcfHabilitada, MENSAJE_ECF_EMISION_DESHABILITADA } from "@/lib/ecf/estado-modulo";
 import { parsearExcelPruebasDgii } from "@/lib/ecf/excel-pruebas";
 import { firmarXmlDsig } from "@/lib/ecf/firma";
 import { leerCertificadoPkcs12 } from "@/lib/ecf/pkcs12";
@@ -582,6 +583,9 @@ export async function POST(request: Request) {
   if (archivoExcel.size > TAMANO_MAXIMO_EXCEL) return jsonError("El Excel de pruebas no puede superar 5 MB.", 400);
   if (modo !== "validar_local" && modo !== "enviar_testecf") {
     return jsonError("El modo debe ser validar_local o enviar_testecf.", 400);
+  }
+  if (modo === "enviar_testecf" && !estaEmisionEcfHabilitada()) {
+    return jsonError(MENSAJE_ECF_EMISION_DESHABILITADA, 403);
   }
   if (ambienteTexto === "ecf" || ambienteTexto === "produccion") {
     return jsonError("El runner de pruebas Excel nunca puede apuntar a Producción (ecf); usa TesteCF o CerteCF.", 400);

@@ -185,6 +185,7 @@ const TITULOS_DOCUMENTO: Record<TipoVistaDocumento, string> = {
 interface PropsBase {
   puedeEscribir: boolean;
   papel: ReactNode;
+  emisionEcfHabilitada?: boolean;
   /** Ticket térmico de 80 mm ya armado (POS); activa el botón «Ticket». */
   ticket?: { titulo: string; ancho: 80 | 57; nodo: ReactNode };
 }
@@ -1584,21 +1585,30 @@ function TarjetaEmisionFactura({
   factura,
   contacto,
   puedeEscribir,
+  emisionEcfHabilitada,
 }: {
   props: Props;
   factura: FacturaDetalle | null;
   contacto: ContactoResumen;
   puedeEscribir: boolean;
+  emisionEcfHabilitada: boolean;
 }) {
   if (props.tipo !== "factura" || !factura) return null;
   return (
-    <TarjetaEmisionEcf factura={factura} envio={props.datos.envio} contacto={contacto} puedeEscribir={puedeEscribir} />
+    <TarjetaEmisionEcf
+      factura={factura}
+      envio={props.datos.envio}
+      contacto={contacto}
+      puedeEscribir={puedeEscribir}
+      emisionEcfHabilitada={emisionEcfHabilitada}
+    />
   );
 }
 
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: El detalle reúne documento, acciones fiscales, pestañas e impresión en el mismo orquestador visual compartido por facturas, cotizaciones y conduces.
 export function VistaDocumentoVenta(props: Props) {
   const [imprimiendoTicket, setImprimiendoTicket] = useState(false);
+  const emisionEcfHabilitada = props.emisionEcfHabilitada ?? false;
   const preparado = prepararVista(props);
   const acciones = useAccionesVista({
     tipo: props.tipo,
@@ -1693,6 +1703,7 @@ export function VistaDocumentoVenta(props: Props) {
           factura={factura}
           contacto={contacto}
           puedeEscribir={props.puedeEscribir}
+          emisionEcfHabilitada={emisionEcfHabilitada}
         />
 
         <DocumentoVentaCard

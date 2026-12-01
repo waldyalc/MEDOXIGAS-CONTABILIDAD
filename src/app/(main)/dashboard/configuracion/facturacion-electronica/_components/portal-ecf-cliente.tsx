@@ -87,6 +87,7 @@ interface PortalEcfClienteProps {
   numeraciones: readonly NumeracionEcf[];
   configsIniciales: readonly ConfiguracionEcfPublica[];
   claveMaestraConfigurada: boolean;
+  emisionEcfHabilitada?: boolean;
   onEjecutarPruebas?: () => void | Promise<void>;
 }
 
@@ -345,6 +346,7 @@ function PasoCertificado({
   contrasena,
   config,
   claveMaestraConfigurada,
+  emisionEcfHabilitada,
   guardando,
   error,
   mensajeExito,
@@ -359,6 +361,7 @@ function PasoCertificado({
   contrasena: string;
   config: ConfiguracionEcfPublica | null;
   claveMaestraConfigurada: boolean;
+  emisionEcfHabilitada: boolean;
   guardando: boolean;
   error: string | null;
   mensajeExito: string | null;
@@ -570,13 +573,18 @@ function PasoCertificado({
                 <Switch
                   id="activar-emision-ecf"
                   checked={config?.activo ?? false}
-                  disabled={guardando || !certificadoServidor}
+                  disabled={guardando || !certificadoServidor || !emisionEcfHabilitada}
                   onCheckedChange={(valor) => onCambiarActivo(valor === true)}
                 />
               </div>
               {!certificadoServidor ? (
                 <p className="text-muted-foreground text-xs">
                   Sube y guarda un certificado antes de activar la emisión.
+                </p>
+              ) : null}
+              {!emisionEcfHabilitada ? (
+                <p className="text-xs font-medium text-amber-800 dark:text-amber-300">
+                  Activación bloqueada por candado de servidor mientras ECF_EMISION_HABILITADA no sea ACTIVA.
                 </p>
               ) : null}
             </div>
@@ -1353,6 +1361,7 @@ function PanelPaso({
   contrasenaCertificado,
   configCertificado,
   claveMaestraConfigurada,
+  emisionEcfHabilitada,
   guardandoCertificado,
   errorCertificado,
   mensajeCertificado,
@@ -1387,6 +1396,7 @@ function PanelPaso({
   contrasenaCertificado: string;
   configCertificado: ConfiguracionEcfPublica | null;
   claveMaestraConfigurada: boolean;
+  emisionEcfHabilitada: boolean;
   guardandoCertificado: boolean;
   errorCertificado: string | null;
   mensajeCertificado: string | null;
@@ -1422,6 +1432,7 @@ function PanelPaso({
         contrasena={contrasenaCertificado}
         config={configCertificado}
         claveMaestraConfigurada={claveMaestraConfigurada}
+        emisionEcfHabilitada={emisionEcfHabilitada}
         guardando={guardandoCertificado}
         error={errorCertificado}
         mensajeExito={mensajeCertificado}
@@ -1477,6 +1488,7 @@ export function PortalEcfCliente({
   numeraciones,
   configsIniciales,
   claveMaestraConfigurada,
+  emisionEcfHabilitada = false,
   onEjecutarPruebas,
 }: PortalEcfClienteProps) {
   const configInicialOxymat = configsIniciales.find((config) => config.rnc === EMPRESAS_PILOTO_ECF.oxymat.rnc) ?? null;
@@ -1567,6 +1579,12 @@ export function PortalEcfCliente({
   }
 
   async function cambiarActivoCertificado(activo: boolean) {
+    if (!emisionEcfHabilitada) {
+      setErrorCertificado(
+        "La activación de la emisión e-CF está bloqueada por candado de servidor (ECF_EMISION_HABILITADA).",
+      );
+      return;
+    }
     if (!configCertificado) return;
     setErrorCertificado(null);
     setMensajeCertificado(null);
@@ -1660,6 +1678,17 @@ export function PortalEcfCliente({
 
   return (
     <div className="flex flex-col gap-5">
+      {!emisionEcfHabilitada ? (
+        <Alert className="border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-900 dark:bg-amber-950/35 dark:text-amber-100">
+          <TriangleAlert />
+          <AlertTitle>Facturación electrónica en pausa (solo consulta UI)</AlertTitle>
+          <AlertDescription>
+            Los envíos salientes hacia la DGII y la activación automática están bloqueados por candado de servidor
+            (ECF_EMISION_HABILITADA) hasta que Waldy decida habilitarla.
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         <TarjetaEstado titulo="Ambiente actual">
           <Badge
@@ -1765,6 +1794,7 @@ export function PortalEcfCliente({
                 contrasenaCertificado={contrasenaCertificado}
                 configCertificado={configCertificado}
                 claveMaestraConfigurada={claveMaestraConfigurada}
+                emisionEcfHabilitada={emisionEcfHabilitada}
                 guardandoCertificado={guardandoCertificado}
                 errorCertificado={errorCertificado}
                 mensajeCertificado={mensajeCertificado}
