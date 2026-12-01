@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { Enlace } from "@/components/enlace";
-import { Plus, SlidersHorizontal } from "@/components/icons";
+import { ClipboardList, Plus, SlidersHorizontal } from "@/components/icons";
 import {
   type ColumnaLista,
   ContenedorLista,
@@ -69,12 +69,22 @@ export function AjustesTabla({ ajustes, puedeEscribir }: { ajustes: AjusteLista[
           { etiqueta: "Ajustes de inventario" },
         ]}
         acciones={
-          puedeEscribir ? (
-            <Button render={<Link href="/dashboard/inventario/ajustes/nuevo" />}>
-              <Plus />
-              Nuevo ajuste
+          <>
+            <Button
+              variant="outline"
+              nativeButton={false}
+              render={<Link href="/dashboard/inventario/conteos" prefetch={false} />}
+            >
+              <ClipboardList />
+              Conteos físicos
             </Button>
-          ) : null
+            {puedeEscribir ? (
+              <Button render={<Link href="/dashboard/inventario/ajustes/nuevo" />}>
+                <Plus />
+                Nuevo ajuste
+              </Button>
+            ) : null}
+          </>
         }
       />
 
