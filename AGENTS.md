@@ -105,6 +105,13 @@ Tienes `gemini-api` instalado en `/usr/local/bin/gemini-api` (autenticado por AP
 - Sin nuevas dependencias en `package.json` sin justificación y aprobación explícita.
 - Cada corrección de Waldy se vuelve candado (test o regla Biome). Catálogo completo en **`docs/candados.md`**.
 
+### Estado de Facturación Electrónica (e-CF — candado obligatorio)
+
+- **La facturación electrónica e-CF NO está en uso actualmente.** El proceso de OXYMAT SRL (`131488791`) quedó cerrado en pausa deliberada tras aprobar los Pasos 1–12 de `CerteCF`; la operación fiscal real sigue en Alegra. Ver `docs/bitacora-ecf-dgii.md`.
+- La UI (`/dashboard/configuracion/facturacion-electronica`, `/dashboard/compras/recepcion-ecf` y las tarjetas e-CF en Facturación) se mantiene **visible a propósito** para revisión de Waldy, pero en modo solo consulta: no implica que el módulo esté operativo ni autorizado.
+- El envío saliente está bloqueado en duro por servidor salvo `ECF_EMISION_HABILITADA=ACTIVA` (apagada/ausente por defecto) y por el candado `src/lib/ecf/candado-emision.test.ts`.
+- Ningún agente puede activar, probar, habilitar ni reconectar e-CF salvo orden explícita de Waldy. La prohibición exacta también está en la sección **Never** y en `docs/candados.md`.
+
 ## Preview único en el VPS (`feat/pos-alegra-exacto`)
 
 - Enlace permanente único para Waldy: **https://medoxigas-agentes.tail25e53a.ts.net** (Tailscale, servicio `medoxigas-preview.service`, puerto `3010`, lectura con usuarios ZZTEST de `.env.pruebas`).
@@ -124,4 +131,5 @@ Tienes `gemini-api` instalado en `/usr/local/bin/gemini-api` (autenticado por AP
 - `service_role` en cliente/scripts/prompts; apagar RLS; editar migraciones aplicadas; correr `supabase test` contra producción (`ljfdhrnvlsfaweuvnqxz`).
 - Commitear `.env*`, claves, tokens (`/root/.supabase.env`) o exports crudos de Alegra (`/root/alegra-refs/`).
 - Usar `--no-verify`, `--force`, push/merge a `main` sin OK de Waldy, ni usar el logo/marca/teal de Alegra.
+- Habilitar `ECF_EMISION_HABILITADA`, poner `ecf_config.activo = true`, disparar envíos o runners contra `TesteCF`/`CerteCF`/`eCF`, reconectar la emisión automática al guardar factura, completar Pasos 13–15 DGII ni relajar `src/lib/ecf/candado-emision.test.ts` **sin orden explícita de Waldy**.
 - Escribir en WhatsApp ni contactar a terceros.
