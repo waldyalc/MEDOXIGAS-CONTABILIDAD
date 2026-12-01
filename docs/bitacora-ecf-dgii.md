@@ -13,7 +13,7 @@ tags:
   - errores-y-soluciones
 created: 2026-11-27
 updated: 2026-11-28
-estado_actual: "Pasos 1–4 Aprobados ✅ · Paso 5 RI subido ✅ · Paso 6 Validación Representación Impresa en curso 🟡"
+estado_actual: "Pasos 1–6 Aprobados ✅ · Paso 7 URL Servicios Prueba en curso 🟡"
 piloto: "OXYMAT, SRL (RNC 131488791)"
 empresa_principal: "MEDOXIGAS ALC, SRL (RNC 130893489)"
 ---
@@ -286,7 +286,7 @@ empresa_principal: "MEDOXIGAS ALC, SRL (RNC 130893489)"
 - [x] **Paso 3 — Pruebas de Datos Aprobación Comercial (`ACECF`, 11 filas)** — Aprobado en verde a la primera (`28-11-2026`, `80e5c42`).
 - [x] **Paso 4 — Pruebas de Simulación e-CF (`25/25` en orden 18/3/4 + `4/4` `< 250Mil`, `secuenciaBase=1201`)** — Aprobado en verde (`28-11-2026`, `5c86962`). Respaldo completo en `/root/referencias/ecf-oxymat/paso4-simulacion-1201/`.
 - [x] **Paso 5 — Pruebas de Simulación Representación Impresa (11 PDFs con QR oficial, <= 10 MB)** — Completado y **subido al portal DGII** (`28-11-2026`). Los 11 PDFs quedaron verificados automáticamente: plantillas reales del sistema vía Chromium print, QR byte-exact vs manifiesto `1201`, literales exactos vs XML, geometría QR >= 2 cm del borde, `qpdf` limpio, total `585,640` bytes. Evidencia en `/root/referencias/ecf-oxymat/paso5-ri-pdf/` + `manifiesto-paso5.json`.
-- [ ] **Paso 6 — Validación Representación Impresa** — **EN CURSO** (`28-11-2026`): espera pasiva mientras la DGII valida manualmente los 11 PDFs y códigos QR subidos.
+- [x] **Paso 6 — Validación Representación Impresa** — Aprobado en verde (`30-11-2026`): la DGII validó los 11 PDFs y códigos QR del Paso 5.
 - [ ] **Paso 7 — URL Servicios Prueba** — *Pendiente.* Registrar las URLs públicas HTTPS de `https://ferreteria.medoxigas.com/api/ecf/131488791/...` y configurar antes el certificado receptor en Vercel Production.
 - [ ] **Paso 8 — Inicio Prueba Recepción e-CF** — *Pendiente.* No pulsar hasta completar el checklist `curl` en vivo de `docs/investigaciones/dgii-pasos-7-15.md`.
 - [ ] **Paso 9 — Recepción e-CF** — *Pendiente.* La DGII enviará e-CFs válidos/negativos y el receptor deberá responder `<ARECF>` firmado conforme a `ARECF_v1.0.xsd`.
