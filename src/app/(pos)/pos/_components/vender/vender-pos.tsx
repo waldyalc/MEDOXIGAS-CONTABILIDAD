@@ -50,12 +50,16 @@ import { PanelFactura } from "./panel-factura";
 import { useFavoritosPOS } from "./use-favoritos-pos";
 
 const TAMANO_LOTE = 50;
-const CLAVE_FAVORITOS_SNAPSHOT = "pos:favoritos-snapshots:v1";
+const CLAVE_FAVORITOS_SNAPSHOT = "pos:favoritos-snapshots:v2";
 
-function leerSnapshotsFavoritos(): Map<string, ProductoPOS> {
+function claveSnapshotsFavoritos(claveCatalogo: string): string {
+  return `${CLAVE_FAVORITOS_SNAPSHOT}:${claveCatalogo}`;
+}
+
+function leerSnapshotsFavoritos(claveCatalogo: string): Map<string, ProductoPOS> {
   const mapa = new Map<string, ProductoPOS>();
   try {
-    const crudo = window.localStorage.getItem(CLAVE_FAVORITOS_SNAPSHOT);
+    const crudo = window.localStorage.getItem(claveSnapshotsFavoritos(claveCatalogo));
     if (!crudo) return mapa;
     const datos: unknown = JSON.parse(crudo);
     if (!Array.isArray(datos)) return mapa;
@@ -70,9 +74,9 @@ function leerSnapshotsFavoritos(): Map<string, ProductoPOS> {
   return mapa;
 }
 
-function guardarSnapshotsFavoritos(mapa: Map<string, ProductoPOS>): void {
+function guardarSnapshotsFavoritos(claveCatalogo: string, mapa: Map<string, ProductoPOS>): void {
   try {
-    window.localStorage.setItem(CLAVE_FAVORITOS_SNAPSHOT, JSON.stringify([...mapa.values()]));
+    window.localStorage.setItem(claveSnapshotsFavoritos(claveCatalogo), JSON.stringify([...mapa.values()]));
   } catch {
     // Cuota llena o modo privado.
   }
@@ -218,13 +222,9 @@ export function VenderPos({
   const contactosRef = useRef(listaContactos);
 
   useEffect(() => {
-    const guardados = leerSnapshotsFavoritos();
-    if (guardados.size === 0) return;
-    for (const [id, producto] of guardados) {
-      if (!favoritosSesionRef.current.has(id)) favoritosSesionRef.current.set(id, producto);
-    }
+    favoritosSesionRef.current = leerSnapshotsFavoritos(claveCatalogo);
     setVersionSnapshotsFavoritos((actual) => actual + 1);
-  }, []);
+  }, [claveCatalogo]);
   contactosRef.current = listaContactos;
   const estadoConexionRef = useRef(estadoConexion);
   estadoConexionRef.current = estadoConexion;
@@ -542,7 +542,11 @@ export function VenderPos({
     let fuente = catalogo;
     if (catalogoLocal === null) {
       const porId = new Map(catalogo.map((producto) => [producto.producto_id, producto]));
-      for (const producto of favoritosSesionRef.current.values()) {
+      const snapshotsFiltrados = filtrarCatalogoLocal([...favoritosSesionRef.current.values()], {
+        busqueda,
+        categoria,
+      });
+      for (const producto of snapshotsFiltrados) {
         if ((favoritosLocales[producto.producto_id] ?? producto.favorito_pos) && !porId.has(producto.producto_id)) {
           porId.set(producto.producto_id, producto);
         }
@@ -551,7 +555,7 @@ export function VenderPos({
     }
 
     return ordenarCatalogoAlfabeticamente(filtrarFavoritosPOS(fuente, favoritosLocales));
-  }, [catalogo, catalogoLocal, favoritos, favoritosLocales, versionSnapshotsFavoritos]);
+  }, [busqueda, catalogo, catalogoLocal, categoria, favoritos, favoritosLocales, versionSnapshotsFavoritos]);
 
   const catalogoVisible = useMemo(
     () => (catalogoLocal ? catalogoFavorito.slice(0, limiteVisible) : catalogoFavorito),
@@ -622,7 +626,7 @@ export function VenderPos({
 
     if (nuevoValor) favoritosSesionRef.current.set(producto.producto_id, { ...producto, favorito_pos: true });
     else favoritosSesionRef.current.delete(producto.producto_id);
-    guardarSnapshotsFavoritos(favoritosSesionRef.current);
+    guardarSnapshotsFavoritos(claveCatalogo, favoritosSesionRef.current);
     setVersionSnapshotsFavoritos((actual) => actual + 1);
 
     if (navigator.onLine && estadoConexion !== "offline") {

@@ -69,12 +69,12 @@ export class ErrorPOS extends Error {
 
 const COLUMNAS_TERMINAL =
   "id, nombre, almacen_id, cuenta_efectivo_id, cuenta_tarjeta_debito_id, cuenta_tarjeta_credito_id, " +
-  "cuenta_transferencia_id, numeracion_defecto_id, lista_precio_defecto_id, contacto_defecto_id, " +
+  "cuenta_transferencia_id, cuenta_cierre_id, numeracion_defecto_id, lista_precio_defecto_id, contacto_defecto_id, " +
   "centro_costo_id, plantilla_ticket, activa, creado_en, actualizado_en";
 
 const COLUMNAS_TURNO =
   "id, numero, terminal_id, abierto_por, cerrado_por, abierto_en, cerrado_en, estado, base_inicial, " +
-  "efectivo_esperado, efectivo_real, diferencia, asiento_diferencia_id, observaciones";
+  "efectivo_esperado, efectivo_real, diferencia, asiento_diferencia_id, asiento_traslado_id, observaciones";
 
 /** Todas las terminales, activas e inactivas, ordenadas por nombre. */
 export async function getTerminales(): Promise<TerminalPOS[]> {
@@ -224,23 +224,51 @@ export async function getHistorialPOS(filtros: unknown = {}): Promise<ResultadoP
   };
 }
 
-/** Métodos de pago activos de varias facturas, agrupados por factura. */
+/** Métodos de pago activos de varias facturas (directos y multifactura), agrupados por factura. */
 async function metodosDeFacturas(ids: readonly string[]): Promise<Map<string, MetodoPagoDB[]>> {
   const mapa = new Map<string, MetodoPagoDB[]>();
   if (ids.length === 0) return mapa;
 
   const supabase = await createClient();
-  const { data, error } = await consultarEnLotes(ids, (lote) =>
-    supabase.from("pagos_recibidos").select("factura_id, metodo, estado").in("factura_id", lote).eq("estado", "activo"),
-  );
+  const [directos, aplicaciones] = await Promise.all([
+    consultarEnLotes(ids, (lote) =>
+      supabase
+        .from("pagos_recibidos")
+        .select("id, factura_id, metodo, estado")
+        .in("factura_id", lote)
+        .eq("estado", "activo"),
+    ),
+    consultarEnLotes(ids, (lote) =>
+      supabase
+        .from("pago_recibido_aplicaciones")
+        .select("factura_id, pago_id, pagos_recibidos(id, metodo, estado)")
+        .in("factura_id", lote),
+    ),
+  ]);
 
-  if (error) throw new ErrorPOS(mensajeErrorRpc(error));
+  if (directos.error) throw new ErrorPOS(mensajeErrorRpc(directos.error));
+  if (aplicaciones.error) throw new ErrorPOS(mensajeErrorRpc(aplicaciones.error));
 
-  for (const pago of data ?? []) {
+  const vistos = new Map<string, Set<string>>();
+  const agregar = (facturaId: string, pagoId: string, metodo: string) => {
+    const porFactura = vistos.get(facturaId) ?? new Set<string>();
+    if (porFactura.has(pagoId)) return;
+    porFactura.add(pagoId);
+    vistos.set(facturaId, porFactura);
+    const lista = mapa.get(facturaId) ?? [];
+    lista.push(metodoPagoDB(metodo));
+    mapa.set(facturaId, lista);
+  };
+
+  for (const aplicacion of aplicaciones.data ?? []) {
+    const pago = aplicacion.pagos_recibidos as { id: string; metodo: string; estado: string } | null;
+    if (!aplicacion.factura_id || !pago || pago.estado !== "activo") continue;
+    agregar(aplicacion.factura_id, pago.id, pago.metodo);
+  }
+
+  for (const pago of directos.data ?? []) {
     if (!pago.factura_id) continue;
-    const lista = mapa.get(pago.factura_id) ?? [];
-    lista.push(metodoPagoDB(pago.metodo));
-    mapa.set(pago.factura_id, lista);
+    agregar(pago.factura_id, pago.id, pago.metodo);
   }
 
   return mapa;

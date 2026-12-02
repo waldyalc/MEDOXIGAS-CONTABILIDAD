@@ -506,7 +506,13 @@ export function TurnosPos({
           onCerrar={() => setCerrarAbierto(false)}
           vista={vista}
           onCerrado={(datos) => {
-            setVista({ turno: datos.turno, terminal: datos.terminal, empresa: datos.empresa, resumen: datos.resumen });
+            setVista({
+              turno: datos.turno,
+              terminal: datos.terminal,
+              empresa: datos.empresa,
+              resumen: datos.resumen,
+              asiento_traslado: datos.asiento_traslado ?? null,
+            });
             setSeleccionado(SELECCION_ACTUAL);
             setConfirmacion(datos);
             router.refresh();
