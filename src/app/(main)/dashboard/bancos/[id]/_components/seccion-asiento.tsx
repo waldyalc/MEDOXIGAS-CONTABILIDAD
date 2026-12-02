@@ -60,7 +60,7 @@ function TablaAsiento({ asiento }: { asiento: AsientoBanco }) {
   );
 }
 
-/** Panel "Asiento contable" bajo la tabla de movimientos (del movimiento elegido o del último). */
+/** Panel "Asiento contable" bajo la tabla de movimientos (del movimiento elegido o del más reciente). */
 export function SeccionAsiento({
   asiento,
   empresa,
