@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { redirect } from "next/navigation";
 
+import { BannerPruebas } from "@/components/entorno/banner-pruebas";
 import { getEmpresa } from "@/lib/facturacion/consultas";
 import { getConsumidorFinalId } from "@/lib/pos/consultas";
 import { contactoInicialPOS } from "@/lib/pos/consumidor-final";
@@ -80,6 +81,7 @@ export default async function Layout({ children }: Readonly<{ children: ReactNod
             />
 
             <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              <BannerPruebas compacto />
               <BarraSuperiorPos />
               <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
                 <PosSpaShell>{children}</PosSpaShell>
