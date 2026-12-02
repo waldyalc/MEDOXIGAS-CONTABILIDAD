@@ -32,13 +32,15 @@ import {
   mapearVentaPOS,
 } from "./mapeo";
 import { payloadFuenteVenta, payloadVentaCompleta } from "./payload-venta";
-import type {
-  AperturaTurnoPOS,
-  CierreTurnoPOS,
-  CotizacionPOSResultado,
-  DevolucionPOSResultado,
-  MovimientoTurnoPOSResultado,
-  VentaPOSResultado,
+import {
+  type AperturaTurnoPOS,
+  type CierreTurnoPOS,
+  type CotizacionPOSResultado,
+  type DevolucionPOSResultado,
+  extraerAsientoAperturaRpc,
+  type MovimientoTurnoPOSResultado,
+  type TesoreriaTerminalPOS,
+  type VentaPOSResultado,
 } from "./tipos";
 
 export type ResultadoPOS<T> = { ok: true; data: T } | { ok: false; error: string };
@@ -160,6 +162,36 @@ export async function actualizarTerminal(id: string, entrada: unknown): Promise<
   return { ok: true, data: { id } };
 }
 
+export async function obtenerTesoreriaTerminal(terminalId: string): Promise<ResultadoPOS<TesoreriaTerminalPOS>> {
+  if (!idSchema.safeParse(terminalId).success) return { ok: false, error: "La terminal no es válida." };
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("pos_terminales")
+    .select("cuenta_cierre_id")
+    .eq("id", terminalId)
+    .maybeSingle<{ cuenta_cierre_id: string | null }>();
+
+  if (error) return { ok: false, error: mensajeErrorRpc(error) };
+  if (!data) return { ok: false, error: "La terminal no existe." };
+
+  const cuentaCierreId = data.cuenta_cierre_id ?? null;
+  if (!cuentaCierreId) return { ok: true, data: { cuenta_cierre_id: null, cuenta_cierre_nombre: null } };
+
+  const { data: cuenta, error: errorCuenta } = await supabase
+    .from("cuentas")
+    .select("nombre")
+    .eq("id", cuentaCierreId)
+    .maybeSingle<{ nombre: string }>();
+
+  if (errorCuenta) return { ok: false, error: mensajeErrorRpc(errorCuenta) };
+
+  return {
+    ok: true,
+    data: { cuenta_cierre_id: cuentaCierreId, cuenta_cierre_nombre: cuenta?.nombre ?? null },
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Turnos
 // ---------------------------------------------------------------------------
@@ -188,7 +220,17 @@ export async function abrirTurno(entrada: unknown): Promise<ResultadoPOS<Apertur
   revalidatePath("/pos");
   revalidatePath("/pos/turnos");
   revalidatePath("/dashboard");
-  return { ok: true, data: mapearAperturaTurno(parseo.data) };
+
+  const mapeado = mapearAperturaTurno(parseo.data);
+  const apertura = extraerAsientoAperturaRpc(data);
+  return {
+    ok: true,
+    data: {
+      ...mapeado,
+      turno: { ...mapeado.turno, asiento_apertura_id: apertura.asiento_apertura_id },
+      asiento_apertura: apertura.asiento_apertura,
+    },
+  };
 }
 
 export async function registrarMovimientoTurno(entrada: unknown): Promise<ResultadoPOS<MovimientoTurnoPOSResultado>> {
@@ -256,7 +298,17 @@ export async function cerrarTurno(entrada: unknown): Promise<ResultadoPOS<Cierre
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/bancos");
   revalidatePath("/dashboard/contabilidad/asientos");
-  return { ok: true, data: mapearCierreTurno(parseo.data) };
+
+  const mapeado = mapearCierreTurno(parseo.data);
+  const apertura = extraerAsientoAperturaRpc(data);
+  return {
+    ok: true,
+    data: {
+      ...mapeado,
+      turno: { ...mapeado.turno, asiento_apertura_id: apertura.asiento_apertura_id },
+      asiento_apertura: apertura.asiento_apertura,
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------

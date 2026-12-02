@@ -335,7 +335,7 @@ export function DialogoTerminal({
                   />
                 </CampoFormulario>
 
-                <CampoFormulario htmlFor="terminal-cierre" label="Cuenta destino al cerrar turno (tesorería)">
+                <CampoFormulario htmlFor="terminal-cierre" label="Fondo de tesorería (apertura y cierre)">
                   <SelectCampo
                     id="terminal-cierre"
                     opciones={opcionesCierre}
@@ -344,6 +344,10 @@ export function DialogoTerminal({
                     etiquetaVacia="Ninguna (dejar en la caja de la terminal)"
                     deshabilitado={pendiente}
                   />
+                  <p className="text-muted-foreground text-xs">
+                    Al abrir turno, la base inicial saldrá automáticamente de esta cuenta; al cerrar, todo el efectivo
+                    contado volverá a ella.
+                  </p>
                 </CampoFormulario>
 
                 <CampoFormulario

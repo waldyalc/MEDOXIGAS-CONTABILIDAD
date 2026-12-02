@@ -1,5 +1,5 @@
 begin;
-select plan(31);
+select plan(58);
 
 create temp table _ids (clave text primary key, id uuid) on commit drop;
 grant select, insert, update, delete on _ids to authenticated;
@@ -59,6 +59,24 @@ select 'inactiva', public.crear_cuenta(jsonb_build_object(
   'es_caja_banco', true, 'acepta_movimientos', true
 ));
 
+insert into _ids (clave, id)
+select 'caja_ciclo', public.crear_cuenta(jsonb_build_object(
+  'codigo', '1916', 'nombre', 'Caja POS ciclo pgTAP', 'tipo', 'activo', 'naturaleza', 'debito',
+  'es_caja_banco', true, 'acepta_movimientos', true
+));
+
+insert into _ids (clave, id)
+select 'tesoreria_ciclo', public.crear_cuenta(jsonb_build_object(
+  'codigo', '1917', 'nombre', 'Fondo tesorería ciclo pgTAP', 'tipo', 'activo', 'naturaleza', 'debito',
+  'es_caja_banco', true, 'acepta_movimientos', true
+));
+
+insert into _ids (clave, id)
+select 'caja_apertura_inactiva', public.crear_cuenta(jsonb_build_object(
+  'codigo', '1918', 'nombre', 'Caja apertura inactiva pgTAP', 'tipo', 'activo', 'naturaleza', 'debito',
+  'es_caja_banco', true, 'acepta_movimientos', true
+));
+
 select public.actualizar_cuenta(jsonb_build_object(
   'id', (select id from _ids where clave = 'inactiva'),
   'activa', false
@@ -88,6 +106,17 @@ select ok(
       and column_name = 'asiento_traslado_id'
   ),
   'pos_turnos tiene asiento_traslado_id'
+);
+
+select ok(
+  exists (
+    select 1
+    from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'pos_turnos'
+      and column_name = 'asiento_apertura_id'
+  ),
+  'pos_turnos tiene asiento_apertura_id'
 );
 
 insert into _ids (clave, id)
@@ -160,11 +189,86 @@ select is(
 -- Cierre con diferencia y traslado automático
 -- ---------------------------------------------------------------------------
 
-insert into _ids (clave, id)
-select 'turno', (public.pos_abrir_turno(jsonb_build_object(
+insert into _payloads (clave, payload)
+select 'apertura', public.pos_abrir_turno(jsonb_build_object(
   'terminal_id', (select id from _ids where clave = 'terminal'),
   'base_inicial', 100
-))->'turno'->>'id')::uuid;
+));
+
+insert into _ids (clave, id)
+select 'turno', ((select payload from _payloads where clave = 'apertura')->'turno'->>'id')::uuid;
+
+select ok(
+  (select asiento_apertura_id is not null from public.pos_turnos where id = (select id from _ids where clave = 'turno')),
+  'la apertura con base mayor a cero guarda su asiento automático'
+);
+
+select is(
+  (select total from public.asientos a
+    join public.pos_turnos t on t.asiento_apertura_id = a.id
+    where t.id = (select id from _ids where clave = 'turno')),
+  100::numeric,
+  'el asiento de apertura traslada exactamente la base inicial'
+);
+
+select is(
+  (select descripcion from public.asientos a
+    join public.pos_turnos t on t.asiento_apertura_id = a.id
+    where t.id = (select id from _ids where clave = 'turno')),
+  'Transferencias bancarias, desde la cuenta Fondo tesorería traslado pgTAP hacia la cuenta Caja POS traslado pgTAP · Apertura de turno '
+    || (select numero::text from public.pos_turnos where id = (select id from _ids where clave = 'turno')),
+  'el asiento de apertura explica origen, destino y turno como Alegra'
+);
+
+select ok(
+  exists (
+    select 1
+    from public.asiento_lineas l
+    join public.pos_turnos t on t.asiento_apertura_id = l.asiento_id
+    where t.id = (select id from _ids where clave = 'turno')
+      and l.cuenta_id = (select id from _ids where clave = 'caja')
+      and l.debito = 100
+      and l.credito = 0
+      and l.descripcion = 'Apertura de turno '
+        || (select numero::text from public.pos_turnos where id = (select id from _ids where clave = 'turno'))
+        || ' (Caja traslado pgTAP)'
+  ),
+  'la apertura debita el cajón de la terminal con descripción clara'
+);
+
+select ok(
+  exists (
+    select 1
+    from public.asiento_lineas l
+    join public.pos_turnos t on t.asiento_apertura_id = l.asiento_id
+    where t.id = (select id from _ids where clave = 'turno')
+      and l.cuenta_id = (select id from _ids where clave = 'tesoreria')
+      and l.debito = 0
+      and l.credito = 100
+      and l.descripcion = 'Apertura de turno '
+        || (select numero::text from public.pos_turnos where id = (select id from _ids where clave = 'turno'))
+        || ' (Caja traslado pgTAP)'
+  ),
+  'la apertura acredita el fondo de tesorería con descripción clara'
+);
+
+select is(
+  ((select payload from _payloads where clave = 'apertura')->'turno'->>'asiento_apertura_id')::uuid,
+  (select asiento_apertura_id from public.pos_turnos where id = (select id from _ids where clave = 'turno')),
+  'el JSON de apertura devuelve asiento_apertura_id dentro del turno'
+);
+
+select is(
+  ((select payload from _payloads where clave = 'apertura')->'asiento_apertura'->>'id')::uuid,
+  (select asiento_apertura_id from public.pos_turnos where id = (select id from _ids where clave = 'turno')),
+  'el JSON de apertura devuelve el comprobante contable de apertura'
+);
+
+select is(
+  (select payload from _payloads where clave = 'apertura')->'terminal'->>'cuenta_cierre_nombre',
+  'Fondo tesorería traslado pgTAP',
+  'el JSON de apertura devuelve el nombre del fondo de tesorería'
+);
 
 insert into _payloads (clave, payload)
 select 'cierre', public.pos_cerrar_turno(jsonb_build_object(
@@ -249,6 +353,27 @@ select is(
   'el JSON del cierre devuelve el nombre de la cuenta destino'
 );
 
+select is(
+  ((select payload from _payloads where clave = 'cierre')->'turno'->>'asiento_apertura_id')::uuid,
+  (select asiento_apertura_id from public.pos_turnos where id = (select id from _ids where clave = 'turno')),
+  'el JSON del cierre conserva asiento_apertura_id dentro del turno'
+);
+
+select is(
+  ((select payload from _payloads where clave = 'cierre')->'asiento_apertura'->>'id')::uuid,
+  (select asiento_apertura_id from public.pos_turnos where id = (select id from _ids where clave = 'turno')),
+  'el JSON del cierre devuelve también el comprobante de apertura'
+);
+
+select is(
+  (select descripcion from public.asientos a
+    join public.pos_turnos t on t.asiento_traslado_id = a.id
+    where t.id = (select id from _ids where clave = 'turno')),
+  'Transferencias bancarias, desde la cuenta Caja POS traslado pgTAP hacia la cuenta Fondo tesorería traslado pgTAP · Cierre de turno '
+    || (select numero::text from public.pos_turnos where id = (select id from _ids where clave = 'turno')),
+  'el asiento del cierre explica origen, destino y turno como Alegra'
+);
+
 insert into _payloads (clave, payload)
 select 'resumen', public.pos_resumen_turno((select id from _ids where clave = 'turno'));
 
@@ -270,15 +395,147 @@ select is(
   'pos_resumen_turno devuelve la cuenta destino configurada'
 );
 
+select is(
+  ((select payload from _payloads where clave = 'resumen')->'turno'->>'asiento_apertura_id')::uuid,
+  (select asiento_apertura_id from public.pos_turnos where id = (select id from _ids where clave = 'turno')),
+  'pos_resumen_turno devuelve asiento_apertura_id dentro del turno'
+);
+
+select is(
+  ((select payload from _payloads where clave = 'resumen')->'asiento_apertura'->>'id')::uuid,
+  (select asiento_apertura_id from public.pos_turnos where id = (select id from _ids where clave = 'turno')),
+  'pos_resumen_turno devuelve el comprobante de apertura'
+);
+
+-- ---------------------------------------------------------------------------
+-- Ciclo exacto: apertura, venta en efectivo y cierre al centavo
+-- ---------------------------------------------------------------------------
+
+insert into _ids (clave, id)
+select 'terminal_ciclo', public.pos_crear_terminal(jsonb_build_object(
+  'nombre', 'Caja ciclo exacto pgTAP',
+  'almacen_id', (select id from _ids where clave = 'almacen'),
+  'cuenta_efectivo_id', (select id from _ids where clave = 'caja_ciclo'),
+  'cuenta_cierre_id', (select id from _ids where clave = 'tesoreria_ciclo'),
+  'numeracion_defecto_id', (select id from _ids where clave = 'numeracion'),
+  'contacto_defecto_id', (select id from _ids where clave = 'consumidor')
+));
+
+insert into _payloads (clave, payload)
+select 'apertura_ciclo', public.pos_abrir_turno(jsonb_build_object(
+  'terminal_id', (select id from _ids where clave = 'terminal_ciclo'),
+  'base_inicial', 100
+));
+
+insert into _ids (clave, id)
+select 'turno_ciclo', ((select payload from _payloads where clave = 'apertura_ciclo')->'turno'->>'id')::uuid;
+
+select is(
+  (select round(coalesce(sum(l.debito - l.credito), 0), 2)
+    from public.asiento_lineas l
+    where l.cuenta_id = (select id from _ids where clave = 'caja_ciclo')),
+  100::numeric,
+  'tras abrir con base 100 el cajón queda con 100'
+);
+
+select is(
+  (select round(coalesce(sum(l.debito - l.credito), 0), 2)
+    from public.asiento_lineas l
+    where l.cuenta_id = (select id from _ids where clave = 'tesoreria_ciclo')),
+  -100::numeric,
+  'tras abrir con base 100 el fondo de tesorería queda con -100'
+);
+
+insert into _ids (clave, id)
+select 'venta_ciclo', (public.pos_completar_venta(jsonb_build_object(
+  'terminal_id', (select id from _ids where clave = 'terminal_ciclo'),
+  'venta_simple', jsonb_build_object('descripcion', 'Venta ciclo exacto pgTAP', 'monto', 50, 'itbis_tasa', 0),
+  'pagos', jsonb_build_array(jsonb_build_object(
+    'metodo', 'efectivo', 'monto', 50, 'monto_recibido', 50
+  ))
+))->'factura'->>'id')::uuid;
+
+select is(
+  ((public.pos_resumen_turno((select id from _ids where clave = 'turno_ciclo')))->'resumen'->'efectivo'->>'efectivo_esperado')::numeric,
+  150::numeric,
+  'la venta en efectivo de 50 sube el esperado del ciclo a 150'
+);
+
+select is(
+  (select round(coalesce(sum(l.debito - l.credito), 0), 2)
+    from public.asiento_lineas l
+    where l.cuenta_id = (select id from _ids where clave = 'caja_ciclo')),
+  150::numeric,
+  'después de vender el cajón tiene base más venta en efectivo'
+);
+
+insert into _payloads (clave, payload)
+select 'cierre_ciclo', public.pos_cerrar_turno(jsonb_build_object(
+  'turno_id', (select id from _ids where clave = 'turno_ciclo'),
+  'efectivo_real', 150,
+  'registrar_diferencia', true
+));
+
+select is(
+  (select asiento_diferencia_id from public.pos_turnos where id = (select id from _ids where clave = 'turno_ciclo')),
+  null::uuid,
+  'contar exactamente base más venta no crea asiento de diferencia'
+);
+
+select is(
+  (select total from public.asientos a
+    join public.pos_turnos t on t.asiento_traslado_id = a.id
+    where t.id = (select id from _ids where clave = 'turno_ciclo')),
+  150::numeric,
+  'el traslado del cierre lleva a tesorería todo el efectivo contado'
+);
+
+select is(
+  (select round(coalesce(sum(l.debito - l.credito), 0), 2)
+    from public.asiento_lineas l
+    where l.cuenta_id = (select id from _ids where clave = 'caja_ciclo')),
+  0::numeric,
+  'el ciclo completo deja el cajón de la terminal en cero exacto'
+);
+
+select is(
+  (select round(coalesce(sum(l.debito - l.credito), 0), 2)
+    from public.asiento_lineas l
+    where l.cuenta_id = (select id from _ids where clave = 'tesoreria_ciclo')),
+  50::numeric,
+  'el ciclo completo deja en tesorería exactamente la venta en efectivo'
+);
+
 -- ---------------------------------------------------------------------------
 -- Sin efectivo contado no hay traslado
 -- ---------------------------------------------------------------------------
 
-insert into _ids (clave, id)
-select 'turno_cero', (public.pos_abrir_turno(jsonb_build_object(
+insert into _payloads (clave, payload)
+select 'apertura_cero', public.pos_abrir_turno(jsonb_build_object(
   'terminal_id', (select id from _ids where clave = 'terminal'),
   'base_inicial', 0
-))->'turno'->>'id')::uuid;
+));
+
+insert into _ids (clave, id)
+select 'turno_cero', ((select payload from _payloads where clave = 'apertura_cero')->'turno'->>'id')::uuid;
+
+select is(
+  (select asiento_apertura_id from public.pos_turnos where id = (select id from _ids where clave = 'turno_cero')),
+  null::uuid,
+  'con base inicial cero no se crea asiento de apertura'
+);
+
+select is(
+  jsonb_typeof((select payload from _payloads where clave = 'apertura_cero')->'asiento_apertura'),
+  'null',
+  'el JSON de apertura con base cero devuelve asiento_apertura null'
+);
+
+select is(
+  (select payload from _payloads where clave = 'apertura_cero')->'terminal'->>'cuenta_cierre_nombre',
+  'Fondo tesorería traslado pgTAP',
+  'aun con base cero la apertura devuelve el nombre del fondo configurado'
+);
 
 insert into _payloads (clave, payload)
 select 'cierre_cero', public.pos_cerrar_turno(jsonb_build_object(
@@ -319,10 +576,36 @@ select 'turno_inactivo', (public.pos_abrir_turno(jsonb_build_object(
   'base_inicial', 0
 ))->'turno'->>'id')::uuid;
 
+insert into _ids (clave, id)
+select 'terminal_apertura_inactiva', public.pos_crear_terminal(jsonb_build_object(
+  'nombre', 'Caja apertura destino inactivo pgTAP',
+  'almacen_id', (select id from _ids where clave = 'almacen'),
+  'cuenta_efectivo_id', (select id from _ids where clave = 'caja_apertura_inactiva'),
+  'cuenta_cierre_id', (select id from _ids where clave = 'cierre2'),
+  'numeracion_defecto_id', (select id from _ids where clave = 'numeracion'),
+  'contacto_defecto_id', (select id from _ids where clave = 'consumidor')
+));
+
 select public.actualizar_cuenta(jsonb_build_object(
   'id', (select id from _ids where clave = 'cierre2'),
   'activa', false
 ));
+
+select throws_ok(
+  $q$select public.pos_abrir_turno(jsonb_build_object(
+    'terminal_id', (select id from _ids where clave = 'terminal_apertura_inactiva'),
+    'base_inicial', 10
+  ))$q$,
+  '22023',
+  'la cuenta destino de cierre no está activa',
+  'no se abre con base si la cuenta destino quedó inactiva'
+);
+
+select is(
+  (select count(*)::int from public.pos_turnos where terminal_id = (select id from _ids where clave = 'terminal_apertura_inactiva')),
+  0,
+  'el error de apertura no deja un turno a medias'
+);
 
 select throws_ok(
   $q$select public.pos_cerrar_turno(jsonb_build_object(

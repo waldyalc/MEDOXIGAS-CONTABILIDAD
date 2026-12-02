@@ -41,6 +41,7 @@ import {
 import {
   type CotizacionAbiertaPOS,
   type Decimal,
+  extraerAsientoAperturaRpc,
   type HistorialPOSFila,
   type MetodoPagoDB,
   MOTIVOS_MOVIMIENTO_POS,
@@ -71,6 +72,8 @@ export class ErrorPOS extends Error {
 // `pos_terminales.cuenta_cierre_id` y `pos_turnos.asiento_traslado_id`.
 const COLUMNAS_TERMINAL = "*";
 const COLUMNAS_TURNO = "*";
+
+type FilaTurnoConApertura = FilaTurno & { asiento_apertura_id?: string | null };
 
 /** Todas las terminales, activas e inactivas, ordenadas por nombre. */
 export async function getTerminales(): Promise<TerminalPOS[]> {
@@ -136,10 +139,12 @@ export async function getTurnoAbierto(terminalId: string): Promise<TurnoPOS | nu
     .select(COLUMNAS_TURNO)
     .eq("terminal_id", terminalId)
     .eq("estado", "abierto")
-    .maybeSingle<FilaTurno>();
+    .maybeSingle<FilaTurnoConApertura>();
 
   if (error) throw new ErrorPOS(mensajeErrorRpc(error), error.code);
-  return data ? mapearTurno(data) : null;
+  if (!data) return null;
+
+  return { ...mapearTurno(data), asiento_apertura_id: data.asiento_apertura_id ?? null };
 }
 
 /**
@@ -157,7 +162,14 @@ export async function getResumenTurno(turnoId: string): Promise<ResumenTurnoVist
   const resultado = esquemasRpcPOS.resumen.safeParse(data);
   if (!resultado.success) throw new ErrorPOS("La respuesta del turno no tiene el formato esperado.");
 
-  return mapearResumenTurnoVista(resultado.data);
+  const vista = mapearResumenTurnoVista(resultado.data);
+  const apertura = extraerAsientoAperturaRpc(data);
+
+  return {
+    ...vista,
+    turno: { ...vista.turno, asiento_apertura_id: apertura.asiento_apertura_id },
+    asiento_apertura: apertura.asiento_apertura,
+  };
 }
 
 /**
