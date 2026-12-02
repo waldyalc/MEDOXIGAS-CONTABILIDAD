@@ -12,11 +12,14 @@ import {
 } from "./impresion-directa";
 
 function crearQzMock() {
+  const websocket = {
+    isActive: vi.fn().mockReturnValue(false),
+    connect: vi.fn().mockImplementation(async () => {
+      websocket.isActive.mockReturnValue(true);
+    }),
+  };
   return {
-    websocket: {
-      isActive: vi.fn().mockReturnValue(false),
-      connect: vi.fn().mockResolvedValue(undefined),
-    },
+    websocket,
     printers: {
       getDefault: vi.fn().mockResolvedValue("Térmica predeterminada"),
       find: vi.fn().mockResolvedValue("Térmica predeterminada"),
@@ -138,6 +141,19 @@ describe("impresión directa POS con QZ Tray", () => {
     );
   });
 
+  it("acepta la forma default/module.exports del dynamic import real de qz-tray", async () => {
+    const qz = crearQzMock();
+    const dependencias = {
+      ...dependenciasDe(qz),
+      cargarQz: vi.fn().mockResolvedValue({ default: qz, "module.exports": qz }),
+    };
+
+    const resultado = await imprimirTicketDirectoConDependencias(entrada(), dependencias);
+
+    expect(resultado).toEqual({ estado: "enviada", impresora: "Térmica predeterminada", trabajos: 1 });
+    expect(qz.print).toHaveBeenCalledTimes(1);
+  });
+
   it("el flujo F9 de dos copias envía dos trabajos secuenciales con espera intermedia", async () => {
     const qz = crearQzMock();
     const eventos: string[] = [];
@@ -179,6 +195,33 @@ describe("impresión directa POS con QZ Tray", () => {
     if (!segunda) throw new Error("La segunda copia no quedó pendiente.");
     segunda();
     await expect(operacion).resolves.toEqual({ estado: "enviada", impresora: "Térmica predeterminada", trabajos: 2 });
+  });
+
+  it("comparte una sola conexión cuando dos impresiones arrancan a la vez", async () => {
+    const qz = crearQzMock();
+    const resolvers: Array<() => void> = [];
+    qz.websocket.connect.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolvers.push(() => {
+            qz.websocket.isActive.mockReturnValue(true);
+            resolve();
+          });
+        }),
+    );
+
+    const primeraOperacion = imprimirTicketDirectoConDependencias(entrada(), dependenciasDe(qz));
+    const segundaOperacion = imprimirTicketDirectoConDependencias(entrada(), dependenciasDe(qz));
+    await descansar();
+
+    expect(qz.websocket.connect).toHaveBeenCalledTimes(1);
+    const resolver = resolvers[0];
+    if (!resolver) throw new Error("La conexión compartida no quedó pendiente.");
+    resolver();
+
+    expect(await primeraOperacion).toEqual({ estado: "enviada", impresora: "Térmica predeterminada", trabajos: 1 });
+    expect(await segundaOperacion).toEqual({ estado: "enviada", impresora: "Térmica predeterminada", trabajos: 1 });
+    expect(qz.print).toHaveBeenCalledTimes(2);
   });
 
   it("usa la impresora preferida local cuando QZ confirma que existe", async () => {

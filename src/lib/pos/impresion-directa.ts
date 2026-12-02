@@ -39,6 +39,8 @@ export const ESPERA_ENTRE_COPIAS_MS = 1000;
 
 const ALTURA_INICIAL_PAPEL_MM = 250;
 
+const CONEXIONES_QZ_EN_CURSO = new WeakMap<object, Promise<void> | undefined>();
+
 type QzTray = typeof import("qz-tray");
 
 type ResultadoConexionQz = { estado: "conectado"; qz: QzTray } | { estado: "no-disponible"; motivo: string };
@@ -217,7 +219,8 @@ async function conectarQz(dependencias: DependenciasImpresionDirecta): Promise<R
   }
 
   try {
-    if (!qz.websocket.isActive()) await qz.websocket.connect();
+    await asegurarConexionQz(qz);
+    if (!qz.websocket.isActive()) throw new Error("la conexión con QZ Tray no quedó activa");
   } catch (error) {
     return {
       estado: "no-disponible",
@@ -226,6 +229,24 @@ async function conectarQz(dependencias: DependenciasImpresionDirecta): Promise<R
   }
 
   return { estado: "conectado", qz };
+}
+
+async function asegurarConexionQz(qz: QzTray): Promise<void> {
+  if (qz.websocket.isActive()) return;
+
+  const enCurso = CONEXIONES_QZ_EN_CURSO.get(qz);
+  if (enCurso !== undefined) {
+    await enCurso;
+    return;
+  }
+
+  const intento = Promise.resolve().then(() => qz.websocket.connect());
+  CONEXIONES_QZ_EN_CURSO.set(qz, intento);
+  try {
+    await intento;
+  } finally {
+    if (CONEXIONES_QZ_EN_CURSO.get(qz) === intento) CONEXIONES_QZ_EN_CURSO.set(qz, undefined);
+  }
 }
 
 async function resolverImpresora(qz: QzTray, almacen: Pick<Storage, "getItem"> | null): Promise<ResultadoImpresora> {
