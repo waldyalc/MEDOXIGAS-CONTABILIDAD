@@ -39,6 +39,7 @@ interface FormularioTerminal {
   cuentaDebitoId: string;
   cuentaCreditoId: string;
   cuentaTransferenciaId: string;
+  cuentaCierreId: string;
   numeracionId: string;
   listaId: string;
   contactoId: string;
@@ -62,6 +63,7 @@ function valoresIniciales(
       cuentaDebitoId: terminal.cuenta_tarjeta_debito_id ?? "",
       cuentaCreditoId: terminal.cuenta_tarjeta_credito_id ?? "",
       cuentaTransferenciaId: terminal.cuenta_transferencia_id ?? "",
+      cuentaCierreId: terminal.cuenta_cierre_id ?? "",
       numeracionId: terminal.numeracion_defecto_id,
       listaId: terminal.lista_precio_defecto_id ?? "",
       contactoId: terminal.contacto_defecto_id,
@@ -83,6 +85,7 @@ function valoresIniciales(
     cuentaDebitoId: "",
     cuentaCreditoId: "",
     cuentaTransferenciaId: "",
+    cuentaCierreId: "",
     numeracionId: catalogos.numeraciones[0]?.id ?? "",
     listaId: lista?.id ?? "",
     contactoId: contacto?.id ?? "",
@@ -140,6 +143,10 @@ export function DialogoTerminal({
     .filter((cuenta) => cuenta.id !== formulario.cuentaEfectivoId && !cajonesEnUso.includes(cuenta.id))
     .map((cuenta) => ({ value: cuenta.id, label: `${cuenta.codigo} · ${cuenta.nombre}` }));
 
+  const opcionesCierre = catalogos.cuentas
+    .filter((cuenta) => cuenta.id !== formulario.cuentaEfectivoId)
+    .map((cuenta) => ({ value: cuenta.id, label: `${cuenta.codigo} · ${cuenta.nombre}` }));
+
   const opcionesNumeracion = catalogos.numeraciones.map((numeracion) => ({
     value: numeracion.id,
     label: `${numeracion.tipo_comprobante} · ${numeracion.nombre}`,
@@ -172,6 +179,7 @@ export function DialogoTerminal({
       cuenta_tarjeta_debito_id: formulario.cuentaDebitoId || null,
       cuenta_tarjeta_credito_id: formulario.cuentaCreditoId || null,
       cuenta_transferencia_id: formulario.cuentaTransferenciaId || null,
+      cuenta_cierre_id: formulario.cuentaCierreId || null,
       numeracion_defecto_id: formulario.numeracionId,
       lista_precio_defecto_id: formulario.listaId || null,
       contacto_defecto_id: formulario.contactoId,
@@ -327,6 +335,17 @@ export function DialogoTerminal({
                   />
                 </CampoFormulario>
 
+                <CampoFormulario htmlFor="terminal-cierre" label="Cuenta destino al cerrar turno (tesorería)">
+                  <SelectCampo
+                    id="terminal-cierre"
+                    opciones={opcionesCierre}
+                    valor={formulario.cuentaCierreId}
+                    onCambio={(valor) => cambiar("cuentaCierreId", valor)}
+                    etiquetaVacia="Ninguna (dejar en la caja de la terminal)"
+                    deshabilitado={pendiente}
+                  />
+                </CampoFormulario>
+
                 <CampoFormulario
                   htmlFor="terminal-numeracion"
                   label="Numeración por defecto"
@@ -394,7 +413,7 @@ export function DialogoTerminal({
                 turno primero. El servidor lo valida y devuelve el mensaje.
               </p>
 
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-2.5">
+              <div className="border-border flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5">
                 <div className="flex flex-col gap-0.5">
                   <Label htmlFor="terminal-activa" className="text-sm font-medium">
                     Terminal activa

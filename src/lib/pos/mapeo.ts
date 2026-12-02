@@ -108,6 +108,7 @@ export interface FilaTerminal {
   cuenta_tarjeta_debito_id: string | null;
   cuenta_tarjeta_credito_id: string | null;
   cuenta_transferencia_id: string | null;
+  cuenta_cierre_id?: string | null;
   numeracion_defecto_id: string;
   lista_precio_defecto_id: string | null;
   contacto_defecto_id: string;
@@ -132,6 +133,7 @@ export interface FilaTurno {
   efectivo_real: number | string | null;
   diferencia: number | string | null;
   asiento_diferencia_id: string | null;
+  asiento_traslado_id?: string | null;
   observaciones: string | null;
 }
 
@@ -221,6 +223,7 @@ export function mapearTerminal(fila: FilaTerminal): TerminalPOS {
     cuenta_tarjeta_debito_id: fila.cuenta_tarjeta_debito_id,
     cuenta_tarjeta_credito_id: fila.cuenta_tarjeta_credito_id,
     cuenta_transferencia_id: fila.cuenta_transferencia_id,
+    cuenta_cierre_id: fila.cuenta_cierre_id ?? null,
     numeracion_defecto_id: fila.numeracion_defecto_id,
     lista_precio_defecto_id: fila.lista_precio_defecto_id,
     contacto_defecto_id: fila.contacto_defecto_id,
@@ -247,6 +250,7 @@ export function mapearTurno(fila: FilaTurno): TurnoPOS {
     efectivo_real: decimalONulo(fila.efectivo_real),
     diferencia: decimalONulo(fila.diferencia),
     asiento_diferencia_id: fila.asiento_diferencia_id,
+    asiento_traslado_id: fila.asiento_traslado_id ?? null,
     observaciones: textoONulo(fila.observaciones),
   };
 }
@@ -334,6 +338,8 @@ const esquemaTerminalResumenJson = z.object({
   nombre: z.string(),
   almacen_id: z.string().nullable().optional(),
   cuenta_efectivo_id: z.string().nullable().optional(),
+  cuenta_cierre_id: z.string().nullable().optional(),
+  cuenta_cierre_nombre: z.string().nullable().optional(),
   plantilla_ticket: z.unknown().optional(),
 });
 
@@ -362,6 +368,7 @@ const esquemaTurnoCompletoJson = esquemaTurnoResumenJson.extend({
   efectivo_real: numeroNulo.optional(),
   diferencia: numeroNulo.optional(),
   asiento_diferencia_id: z.string().nullable().optional(),
+  asiento_traslado_id: z.string().nullable().optional(),
   observaciones: z.string().nullable().optional(),
 });
 
@@ -537,11 +544,20 @@ const esquemaResumenJson = z.object({
   movimientos: z.array(esquemaMovimientoJson),
 });
 
+const esquemaAsientoJson = z.object({
+  id: z.string(),
+  numero: z.number(),
+  fecha: z.string(),
+  descripcion: z.string(),
+  total: numero,
+});
+
 const esquemaResumenTurnoVistaJson = z.object({
   turno: esquemaTurnoCompletoJson,
   terminal: esquemaTerminalResumenJson,
   empresa: esquemaEmpresaJson.nullable(),
   resumen: esquemaResumenJson,
+  asiento_traslado: esquemaAsientoJson.nullable().optional(),
 });
 
 const esquemaVentaJson = z.object({
@@ -663,14 +679,6 @@ const esquemaDevolucionJson = z.object({
   resumen: esquemaResumenJson,
 });
 
-const esquemaAsientoJson = z.object({
-  id: z.string(),
-  numero: z.number(),
-  fecha: z.string(),
-  descripcion: z.string(),
-  total: numero,
-});
-
 const esquemaAperturaJson = z.object({
   turno: esquemaTurnoCompletoJson,
   terminal: esquemaTerminalResumenJson,
@@ -698,6 +706,7 @@ const esquemaCierreJson = z.object({
   empresa: esquemaEmpresaJson.nullable(),
   resumen: esquemaResumenJson,
   asiento_diferencia: esquemaAsientoJson.nullable(),
+  asiento_traslado: esquemaAsientoJson.nullable().optional(),
 });
 
 export type VentaJson = z.infer<typeof esquemaVentaJson>;
@@ -755,6 +764,8 @@ function mapearTerminalResumen(fila: z.infer<typeof esquemaTerminalResumenJson>)
     nombre: fila.nombre,
     almacen_id: fila.almacen_id ?? null,
     cuenta_efectivo_id: fila.cuenta_efectivo_id ?? null,
+    cuenta_cierre_id: fila.cuenta_cierre_id ?? null,
+    cuenta_cierre_nombre: fila.cuenta_cierre_nombre ?? null,
     plantilla_ticket: fila.plantilla_ticket === undefined ? null : normalizarPlantilla(fila.plantilla_ticket),
   };
 }
@@ -774,6 +785,7 @@ function mapearTurnoCompleto(fila: z.infer<typeof esquemaTurnoCompletoJson>): Tu
     efectivo_real: decimalONulo(fila.efectivo_real),
     diferencia: decimalONulo(fila.diferencia),
     asiento_diferencia_id: fila.asiento_diferencia_id ?? null,
+    asiento_traslado_id: fila.asiento_traslado_id ?? null,
     observaciones: textoONulo(fila.observaciones),
   };
 }
@@ -1146,6 +1158,7 @@ export function mapearCierreTurno(datos: CierreJson): CierreTurnoPOS {
     empresa: mapearEmpresa(datos.empresa),
     resumen: mapearResumen(datos.resumen),
     asiento_diferencia: mapearAsiento(datos.asiento_diferencia),
+    asiento_traslado: mapearAsiento(datos.asiento_traslado ?? null),
   };
 }
 
@@ -1155,5 +1168,6 @@ export function mapearResumenTurnoVista(datos: ResumenTurnoVistaJson): ResumenTu
     terminal: mapearTerminalResumen(datos.terminal),
     empresa: mapearEmpresa(datos.empresa),
     resumen: mapearResumen(datos.resumen),
+    asiento_traslado: mapearAsiento(datos.asiento_traslado ?? null),
   };
 }

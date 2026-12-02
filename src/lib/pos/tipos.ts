@@ -118,6 +118,7 @@ export interface TerminalPOS {
   cuenta_tarjeta_debito_id: string | null;
   cuenta_tarjeta_credito_id: string | null;
   cuenta_transferencia_id: string | null;
+  cuenta_cierre_id: string | null;
   numeracion_defecto_id: string;
   lista_precio_defecto_id: string | null;
   contacto_defecto_id: string;
@@ -134,6 +135,8 @@ export interface TerminalPOSResumen {
   nombre: string;
   almacen_id?: string | null;
   cuenta_efectivo_id?: string | null;
+  cuenta_cierre_id?: string | null;
+  cuenta_cierre_nombre?: string | null;
   plantilla_ticket?: PlantillaTicket | null;
 }
 
@@ -151,6 +154,7 @@ export interface TurnoPOS {
   efectivo_real: Decimal | null;
   diferencia: Decimal | null;
   asiento_diferencia_id: string | null;
+  asiento_traslado_id?: string | null;
   observaciones: string | null;
   /** Nombre del usuario cuando es el de la sesión; `null` si no se puede leer. */
   abierto_por_nombre?: string | null;
@@ -244,6 +248,7 @@ export interface ResumenTurnoVista {
   terminal: TerminalPOSResumen;
   empresa: EmpresaPOS | null;
   resumen: ResumenTurno;
+  asiento_traslado?: AsientoResumenPOS | null;
 }
 
 export interface AperturaTurnoPOS {
@@ -272,6 +277,7 @@ export interface CierreTurnoPOS {
   empresa: EmpresaPOS | null;
   resumen: ResumenTurno;
   asiento_diferencia: AsientoResumenPOS | null;
+  asiento_traslado?: AsientoResumenPOS | null;
 }
 
 export interface AsientoResumenPOS {
