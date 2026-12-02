@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { valorACentavos } from "@/lib/facturacion/calculo";
 import { mensajeErrorRpc } from "@/lib/facturacion/errores";
 import { aNumero, hoyRD } from "@/lib/facturacion/formato";
@@ -44,43 +46,40 @@ interface CategoriaFila {
   nombre: string;
 }
 
-interface FacturaVentaResumen {
-  id: string;
-  fecha: string;
-}
-
-interface LineaVentaFila {
-  factura_id: string;
-  producto_id: string | null;
-  cantidad: number;
-  factor_base: number;
-  subtotal: number;
-  costo_unitario: number;
-}
-
-interface FacturaCompraResumen {
-  id: string;
-  fecha: string;
-  creado_en: string;
-}
-
-interface LineaCompraFila {
-  factura_proveedor_id: string;
-  producto_id: string | null;
-  cantidad: number;
-  factor_base: number;
-  costo: number;
-  orden: number;
-}
-
 interface ErrorConsulta {
   message: string;
 }
 
 type ClienteSupabase = Awaited<ReturnType<typeof createClient>>;
 
-const LOTE_DOCUMENTOS_IDS = 150;
-const CONCURRENCIA_LOTES = 6;
+const ventaAgregadaRpcSchema = z.object({
+  producto_id: z.string(),
+  fecha: z.string(),
+  cantidad_base_con_costo: z.number(),
+  subtotal_centavos_con_costo: z.number(),
+  costo_total_centavos_con_costo: z.number(),
+  cantidad_base_sin_costo: z.number(),
+  subtotal_centavos_sin_costo: z.number(),
+});
+
+const compraRelevanteRpcSchema = z.object({
+  producto_id: z.string(),
+  fecha: z.string(),
+  creado_en: z.string(),
+  orden_linea: z.number(),
+  cantidad: z.number(),
+  factor_base: z.number(),
+  costo_unitario_centavos: z.number(),
+});
+
+const agregadosTorreRpcSchema = z.object({
+  ventas: z.array(ventaAgregadaRpcSchema),
+  compras: z.array(compraRelevanteRpcSchema),
+});
+
+type VentaAgregadaRpc = z.infer<typeof ventaAgregadaRpcSchema>;
+type CompraRelevanteRpc = z.infer<typeof compraRelevanteRpcSchema>;
+type AgregadosTorreRpc = z.infer<typeof agregadosTorreRpcSchema>;
 
 function lanzarSiError(error: ErrorConsulta | null): void {
   if (error) throw new Error(mensajeErrorRpc(error));
@@ -90,163 +89,86 @@ function centavosDb(valor: number): number {
   return valorACentavos(aNumero(valor));
 }
 
-function dividirEnLotes<T>(items: readonly T[], tamano: number): T[][] {
-  const lotes: T[][] = [];
-  for (let i = 0; i < items.length; i += tamano) lotes.push(items.slice(i, i + tamano));
-  return lotes;
+function centavosRpc(valor: number): number {
+  return Number.isFinite(valor) && valor > 0 ? Math.round(valor) : 0;
 }
 
-async function ejecutarConConcurrencia<T, R>(
-  items: readonly T[],
-  limite: number,
-  tarea: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const resultados: R[] = [];
-  let indice = 0;
-
-  async function trabajador() {
-    while (indice < items.length) {
-      const actual = indice;
-      indice += 1;
-      const item = items[actual];
-      if (item === undefined) break;
-      resultados[actual] = await tarea(item);
-    }
-  }
-
-  await Promise.all(Array.from({ length: Math.min(limite, items.length) }, () => trabajador()));
-  return resultados;
-}
-
-async function cargarVentasPeriodo(
-  supabase: ClienteSupabase,
-  fechaDesde: string,
-  fechaCorte: string,
-): Promise<VentaTorreEntrada[]> {
-  const facturasRes = await paginarConsulta((inicio, fin) =>
-    supabase
-      .from("facturas")
-      .select("id, fecha")
-      .neq("estado", "anulada")
-      .gte("fecha", fechaDesde)
-      .lte("fecha", fechaCorte)
-      .order("fecha")
-      .order("id")
-      .range(inicio, fin)
-      .returns<FacturaVentaResumen[]>(),
-  );
-  lanzarSiError(facturasRes.error);
-
-  const facturas = facturasRes.data ?? [];
-  if (facturas.length === 0) return [];
-
-  const fechaPorFactura = new Map(facturas.map((factura) => [factura.id, factura.fecha]));
-  const lotes = dividirEnLotes(
-    facturas.map((factura) => factura.id),
-    LOTE_DOCUMENTOS_IDS,
-  );
-
-  const lineasPorLote = await ejecutarConConcurrencia(lotes, CONCURRENCIA_LOTES, async (ids) => {
-    const res = await paginarConsulta((inicio, fin) =>
-      supabase
-        .from("factura_lineas")
-        .select("factura_id, producto_id, cantidad, factor_base, subtotal, costo_unitario")
-        .in("factura_id", ids)
-        .order("id")
-        .range(inicio, fin)
-        .returns<LineaVentaFila[]>(),
-    );
-    lanzarSiError(res.error);
-    return res.data ?? [];
-  });
-
-  const ventas: VentaTorreEntrada[] = [];
-  for (const grupo of lineasPorLote) {
-    for (const linea of grupo) {
-      if (!linea.producto_id) continue;
-      const fecha = fechaPorFactura.get(linea.factura_id);
-      if (!fecha) continue;
-      ventas.push({
-        productoId: linea.producto_id,
-        fecha,
-        cantidad: aNumero(linea.cantidad),
-        factorBase: aNumero(linea.factor_base) || 1,
-        subtotalCentavos: centavosDb(linea.subtotal),
-        costoUnitarioCentavos: centavosDb(linea.costo_unitario),
-      });
-    }
-  }
-
-  return ventas;
-}
-
-async function cargarComprasPeriodo(
-  supabase: ClienteSupabase,
-  fechaDesde: string,
-  fechaCorte: string,
-): Promise<CompraTorreEntrada[]> {
-  const facturasRes = await paginarConsulta((inicio, fin) =>
-    supabase
-      .from("facturas_proveedor")
-      .select("id, fecha, creado_en")
-      .neq("estado", "anulada")
-      .gte("fecha", fechaDesde)
-      .lte("fecha", fechaCorte)
-      .order("fecha")
-      .order("id")
-      .range(inicio, fin)
-      .returns<FacturaCompraResumen[]>(),
-  );
-  lanzarSiError(facturasRes.error);
-
-  const facturas = facturasRes.data ?? [];
-  if (facturas.length === 0) return [];
-
-  const metaPorFactura = new Map(facturas.map((factura) => [factura.id, factura]));
-  const lotes = dividirEnLotes(
-    facturas.map((factura) => factura.id),
-    LOTE_DOCUMENTOS_IDS,
-  );
-
-  const lineasPorLote = await ejecutarConConcurrencia(lotes, CONCURRENCIA_LOTES, async (ids) => {
-    const res = await paginarConsulta((inicio, fin) =>
-      supabase
-        .from("facturas_proveedor_lineas")
-        .select("factura_proveedor_id, producto_id, cantidad, factor_base, costo, orden")
-        .in("factura_proveedor_id", ids)
-        .order("id")
-        .range(inicio, fin)
-        .returns<LineaCompraFila[]>(),
-    );
-    lanzarSiError(res.error);
-    return res.data ?? [];
-  });
-
-  const compras: CompraTorreEntrada[] = [];
-  for (const grupo of lineasPorLote) {
-    for (const linea of grupo) {
-      if (!linea.producto_id) continue;
-      const factura = metaPorFactura.get(linea.factura_proveedor_id);
-      if (!factura) continue;
-      compras.push({
-        productoId: linea.producto_id,
-        fecha: factura.fecha,
-        creadoEn: factura.creado_en,
-        ordenLinea: aNumero(linea.orden),
-        cantidad: aNumero(linea.cantidad),
-        factorBase: aNumero(linea.factor_base) || 1,
-        costoUnitarioCentavos: centavosDb(linea.costo),
-      });
-    }
-  }
-
-  return compras;
+function parsearAgregadosTorre(data: unknown): AgregadosTorreRpc {
+  const parseo = agregadosTorreRpcSchema.safeParse(data);
+  if (!parseo.success) throw new Error("Respuesta inválida de inventario_torre_control_agregados");
+  return parseo.data;
 }
 
 /**
- * Carga el histórico mínimo de la torre en dos pasos indexados (`facturas` por
- * fecha -> `factura_lineas` por `factura_id`) para evitar escaneos completos y
- * timeouts en tablas grandes.
+ * Mapping jsonb -> entrada de `calcularTorreControl`:
+ *
+ * · Ventas: la RPC devuelve un solo bucket por producto/día, pero separa las
+ *   sumas de líneas con costo y sin costo. Cada sub-bucket se entrega al motor
+ *   como una venta agregada de `cantidad = 1` y `factorBase = cantidad_base`;
+ *   en el bucket con costo, `costoUnitarioCentavos` es el costo total ya
+ *   redondeado línea por línea. Esa separación preserva el comportamiento no
+ *   lineal del ABC: una línea con costo total cero usa su subtotal como
+ *   respaldo, mientras una línea costeada usa costo.
+ * · Compras: la RPC devuelve solo las dos compras válidas más recientes por
+ *   producto. Se conservan cantidad, factor y costo unitario sin agregar
+ *   porque el motor solo compara la última compra contra la anterior.
+ */
+function mapearVentasAgregadas(ventas: readonly VentaAgregadaRpc[]): VentaTorreEntrada[] {
+  const salida: VentaTorreEntrada[] = [];
+  for (const venta of ventas) {
+    if (venta.cantidad_base_con_costo > 0) {
+      salida.push({
+        productoId: venta.producto_id,
+        fecha: venta.fecha,
+        cantidad: 1,
+        factorBase: venta.cantidad_base_con_costo,
+        subtotalCentavos: centavosRpc(venta.subtotal_centavos_con_costo),
+        costoUnitarioCentavos: centavosRpc(venta.costo_total_centavos_con_costo),
+      });
+    }
+    if (venta.cantidad_base_sin_costo > 0) {
+      salida.push({
+        productoId: venta.producto_id,
+        fecha: venta.fecha,
+        cantidad: 1,
+        factorBase: venta.cantidad_base_sin_costo,
+        subtotalCentavos: centavosRpc(venta.subtotal_centavos_sin_costo),
+        costoUnitarioCentavos: 0,
+      });
+    }
+  }
+  return salida;
+}
+
+function mapearComprasRelevantes(compras: readonly CompraRelevanteRpc[]): CompraTorreEntrada[] {
+  return compras.map((compra) => ({
+    productoId: compra.producto_id,
+    fecha: compra.fecha,
+    creadoEn: compra.creado_en,
+    ordenLinea: compra.orden_linea,
+    cantidad: compra.cantidad,
+    factorBase: compra.factor_base || 1,
+    costoUnitarioCentavos: centavosRpc(compra.costo_unitario_centavos),
+  }));
+}
+
+async function cargarAgregadosPeriodo(
+  cliente: ClienteSupabase,
+  fechaDesde: string,
+  fechaCorte: string,
+): Promise<AgregadosTorreRpc> {
+  const { data, error } = await cliente.rpc("inventario_torre_control_agregados", {
+    p_fecha_desde: fechaDesde,
+    p_fecha_corte: fechaCorte,
+  });
+  lanzarSiError(error);
+  return parsearAgregadosTorre(data);
+}
+
+/**
+ * Carga el histórico mínimo de la torre. Productos, existencias y categorías
+ * siguen paginándose porque el motor los necesita completos; ventas y compras
+ * llegan pre-agregadas/recortadas por la RPC en una sola llamada.
  */
 export async function obtenerTorreControl(
   fechaCorte = hoyRD(),
@@ -256,7 +178,7 @@ export async function obtenerTorreControl(
   const diasHistoria = calcularDiasHistoriaTorre(opciones);
   const fechaDesde = restarDias(fechaCorte, diasHistoria - 1);
 
-  const [productosRes, existenciasRes, categoriasRes, ventas, compras] = await Promise.all([
+  const [productosRes, existenciasRes, categoriasRes, agregados] = await Promise.all([
     paginarConsulta((inicio, fin) =>
       supabase
         .from("productos")
@@ -286,8 +208,7 @@ export async function obtenerTorreControl(
         .range(inicio, fin)
         .returns<CategoriaFila[]>(),
     ),
-    cargarVentasPeriodo(supabase, fechaDesde, fechaCorte),
-    cargarComprasPeriodo(supabase, fechaDesde, fechaCorte),
+    cargarAgregadosPeriodo(supabase, fechaDesde, fechaCorte),
   ]);
 
   lanzarSiError(productosRes.error);
@@ -317,8 +238,8 @@ export async function obtenerTorreControl(
         maximo: existencia.maximo === null ? null : aNumero(existencia.maximo),
       })),
       categorias: (categoriasRes.data ?? []).map((categoria) => ({ id: categoria.id, nombre: categoria.nombre })),
-      ventas,
-      compras,
+      ventas: mapearVentasAgregadas(agregados.ventas),
+      compras: mapearComprasRelevantes(agregados.compras),
     },
     opciones,
   );
