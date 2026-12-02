@@ -86,6 +86,7 @@ export function serializarTicketImpresionDirecta(input: {
 }): string {
   const clon = input.elemento.cloneNode(true) as HTMLElement;
   copiarEstilosComputados(input.elemento, clon);
+  expandirDisplayContents(clon);
   limpiarClonParaImpresion(clon);
   convertirImagenesAAbsolutas(clon, input.elemento.ownerDocument.baseURI);
 
@@ -461,6 +462,20 @@ function copiarEstilosComputados(origen: Element, destino: Element): void {
     const hijoOrigen = hijosOrigen.item(indice);
     const hijoDestino = hijosDestino.item(indice);
     if (hijoOrigen && hijoDestino) copiarEstilosComputados(hijoOrigen, hijoDestino);
+  }
+}
+
+function expandirDisplayContents(clon: HTMLElement): void {
+  const vista = clon.ownerDocument.defaultView;
+  if (!vista) return;
+
+  for (const elemento of Array.from(clon.querySelectorAll("*"))) {
+    if (!(elemento instanceof vista.HTMLElement) || elemento.style.display !== "contents") continue;
+
+    const padre = elemento.parentNode;
+    if (!padre) continue;
+    while (elemento.firstChild) padre.insertBefore(elemento.firstChild, elemento);
+    elemento.remove();
   }
 }
 

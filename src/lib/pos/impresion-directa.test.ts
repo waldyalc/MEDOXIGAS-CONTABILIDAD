@@ -223,6 +223,22 @@ describe("impresión directa POS con QZ Tray", () => {
     expect(html).toContain(`src="${urlAbsoluta}"`);
   });
 
+  it("expande display:contents para que el WebKit embebido conserve los totales en grid", () => {
+    const elemento = document.createElement("div");
+    elemento.innerHTML = `
+      <section style="display: grid; grid-template-columns: minmax(0, 1fr) auto;">
+        <div style="display: contents;"><span style="font-weight: 700;">Total:</span><span>RD$100.00</span></div>
+      </section>
+    `;
+    document.body.append(elemento);
+
+    const html = serializarTicketImpresionDirecta({ elemento, titulo: "Venta POS 0001", anchoMm: 80 });
+
+    expect(html).not.toContain("display: contents");
+    expect(html).toContain("grid-template-columns: minmax(0, 1fr) auto");
+    expect(html.indexOf("Total:")).toBeLessThan(html.indexOf("RD$100.00"));
+  });
+
   it("un error de qz.print devuelve un resultado error visible y tipificado", async () => {
     const qz = crearQzMock();
     qz.print.mockRejectedValue(new Error("cola de impresión detenida"));

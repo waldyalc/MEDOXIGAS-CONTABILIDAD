@@ -57,6 +57,7 @@ QZ renderiza el HTML en su WebKit embebido, fuera del DOM y CSS de la aplicació
 
 - clona el `HTMLElement` del ticket ya renderizado;
 - copia estilos computados inline suficientes para un layout simple: `display`, dimensiones, márgenes/paddings, flex/grid relevantes, fuentes, `line-height`, color/fondo, bordes, alineación, `white-space`, `object-fit` y saltos `break/page-break`;
+- expande los contenedores con `display: contents` después de copiar estilos, porque ese patrón es de alto riesgo en WebKit embebido y el ticket actual lo usa en los totales;
 - elimina elementos no imprimibles o ejecutables (`script`, `iframe`, `object`, `embed`, `link`, `meta`, `base`) y atributos inline `on*`;
 - genera un documento completo con `<meta charset="utf-8">`, `body` sin margen y `@page { size: <ancho>mm 250mm; margin: 0; }`;
 - convierte `src`/`srcset` relativos de imágenes a URLs absolutas usando el `baseURI` del documento.
@@ -79,7 +80,7 @@ No se implementó ningún bypass, endpoint de firma, certificado ni clave privad
 
 El motor embebido de QZ/Java no equivale al Chrome actual del POS. Riesgos conocidos:
 
-- soporte parcial o distinto de flex/grid moderno, pseudo-elementos, sombras, filtros y fuentes cargadas por la app;
+- flexbox y unidades `mm` deberían comportarse razonablemente, pero CSS Grid sigue siendo zona de cautela según la versión de JavaFX/OpenJFX; pseudo-elementos, sombras, filtros y fuentes cargadas por la app también pueden variar;
 - diferencias de métricas de fuente y saltos de línea que pueden cambiar el alto del ticket;
 - `@page size` puede comportarse distinto según driver, versión de QZ y sistema operativo;
 - la altura inicial fija de `250 mm` puede paginar tickets largos o dejar espacio excesivo en tickets cortos;
@@ -94,7 +95,7 @@ RAW ESC/POS queda **documentado pero no implementado**. Sería candidato si el p
 
 - control exacto de ancho, interlineado, negrita, doble alto/ancho y alineación;
 - corte automático confiable o apertura de gaveta mediante comandos;
-- QR/QRBC o caracteres especiales que el WebKit rasterice mal;
+- QR/códigos de barras o caracteres especiales que el WebKit rasterice mal;
 - velocidad insuficiente por rasterización de HTML;
 - comportamiento inconsistente entre drivers térmicos.
 
