@@ -69,10 +69,10 @@
 These serve as the fallback; there is no separate default.css file. */
 :root {
   --radius: 0.625rem;
-  /* Color global de marca del sistema (Medoxigas: #1e56c7).
+  /* Color global de marca del sistema (Medoxigas: #ee6c22).
      Cambiar este token rebrandea todo el sistema (ERP + POS). */
-  --brand-primary: #1e56c7;
-  --brand-primary-dark: #4d7fd6;
+  --brand-primary: #ee6c22;
+  --brand-primary-dark: #ff8a3d;
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.145 0 0);
   --popover: oklch(1 0 0);

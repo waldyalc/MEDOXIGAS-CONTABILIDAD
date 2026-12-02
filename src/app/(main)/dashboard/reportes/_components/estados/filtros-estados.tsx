@@ -160,7 +160,7 @@ export function FiltrosEstados({
       <Button
         type="submit"
         variant="ghost"
-        className="text-primary hover:bg-secondary ml-auto h-8 gap-1.5 rounded-full px-2 text-xs font-medium hover:text-[#0a2352] [&_svg]:size-4"
+        className="text-primary hover:bg-secondary ml-auto h-8 gap-1.5 rounded-full px-2 text-xs font-medium hover:text-[#7a2e0c] [&_svg]:size-4"
       >
         <RefreshCw />
         Actualizar

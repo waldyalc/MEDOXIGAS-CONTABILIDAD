@@ -77,6 +77,19 @@ export interface DocumentoComercialFicha {
   estado: string;
 }
 
+export interface MovimientoInventarioFicha {
+  fecha: string;
+  creadoEn: string;
+  tipo: string;
+  origenTipo: string;
+  origenId?: string | null;
+  cantidad: number;
+  cantidadAntes: number;
+  cantidadDespues: number;
+  costoUnitario: number;
+  esRecosteo: boolean;
+}
+
 export interface FichaProducto {
   producto: ProductoFicha;
   cuentas: CuentasFicha;
@@ -86,6 +99,7 @@ export interface FichaProducto {
   conduces: DocumentoComercialFicha[];
   existencias: ExistenciaAlmacen[];
   kardex: ResultadoKardex;
+  movimientosInventario?: MovimientoInventarioFicha[];
   adjuntos: AdjuntoItem[];
 }
 
@@ -115,6 +129,26 @@ export function sumarCantidades(cantidades: readonly number[]): number {
   );
 
   return Number((centesimas / 100).toFixed(2));
+}
+
+/** Convierte una cantidad en presentación de línea a unidad base (`cantidad * factor_base`). */
+export function normalizarCantidadBase(cantidad: number, factorBase: number): number {
+  const cant = Number.isFinite(cantidad) ? cantidad : 0;
+  const factor = Number.isFinite(factorBase) && factorBase > 0 ? factorBase : 1;
+  return Number((Math.round(cant * factor * 100) / 100).toFixed(2));
+}
+
+/**
+ * Convierte un costo unitario de presentación (`factura_lineas.costo_unitario` o
+ * `facturas_proveedor_lineas.costo`) a costo unitario en unidad base, replicando
+ * `round(costo * cantidad / cantidad_base, 2)` del motor SQL en centavos enteros.
+ */
+export function normalizarCostoUnitarioBase(costoUnitario: number, cantidad: number, factorBase: number): number {
+  const costoCentavos = valorACentavos(Number.isFinite(costoUnitario) ? costoUnitario : 0);
+  const cant = Number.isFinite(cantidad) ? cantidad : 0;
+  const cantidadBase = normalizarCantidadBase(cant, factorBase);
+  if (cant <= 0 || cantidadBase <= 0) return centavosAValor(costoCentavos);
+  return centavosAValor(Math.round((costoCentavos * cant) / cantidadBase));
 }
 
 export function elegirCuenta(

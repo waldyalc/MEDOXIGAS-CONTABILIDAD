@@ -34,7 +34,7 @@ export const META_CATEGORIAS: Record<CategoriaReporte, MetaCategoria> = {
     descripcion:
       "Haz seguimiento a tus transacciones y obtén información para controlar la salud financiera de tu empresa.",
     iconoColor: COLOR_MARCA_PRIMARIO,
-    iconoFondo: "#EAF0FC",
+    iconoFondo: "#fff1e8",
   },
   Financieros: {
     icono: TablerCash,

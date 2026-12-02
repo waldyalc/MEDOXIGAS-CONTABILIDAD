@@ -243,7 +243,7 @@ describe("pantallas de ventas offline", () => {
       'estado === "offline" || estado === "sincronizando"',
     );
     expect(detalle, "El detalle no toma la marca directa: usa tokens pos-*").not.toMatch(
-      /#1e56c7|--primary|(?:bg|text|border)-primary\b/,
+      /#ee6c22|--primary|(?:bg|text|border)-primary\b/,
     );
   });
 

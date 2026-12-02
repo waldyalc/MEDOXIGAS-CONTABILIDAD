@@ -543,7 +543,7 @@ export function PanelFactura({
 
         <div className="flex items-stretch gap-[10px]">
           <Button
-            className="bg-pos-primario hover:bg-pos-primario-hover h-[43px] flex-1 justify-between rounded-[5px] px-4 text-lg font-normal text-white disabled:bg-[#c2c9d6] dark:disabled:bg-white/10"
+            className="bg-pos-primario hover:bg-pos-primario-hover h-[43px] flex-1 justify-between rounded-[5px] px-4 text-lg font-normal text-white"
             disabled={cobroBloqueado}
             onClick={onCobrar}
           >

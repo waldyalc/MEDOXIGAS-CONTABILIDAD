@@ -2,8 +2,10 @@ import type { ReactNode } from "react";
 
 import { cn } from "cn";
 
+import { Enlace } from "@/components/enlace";
 import { PillEstado } from "@/components/listas/tabla-lista";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { rutaAsiento } from "@/lib/enlaces";
 import { formatoMoneda } from "@/lib/facturacion/formato";
 import { formatoFechaHora } from "@/lib/formato";
 import { centavosATexto, centavosDeDecimal, compararMontos } from "@/lib/pos/calculo";
@@ -147,6 +149,30 @@ export function ResumenTurno({ vista, acciones }: { vista: ResumenTurnoVista; ac
           </div>
         ) : null}
       </div>
+
+      {vista.asiento_apertura ? (
+        <div className="border-border bg-card rounded-xl border px-4 py-3 text-sm">
+          <p className="font-medium">Traslado automático de apertura</p>
+          <p className="text-muted-foreground">
+            La base inicial salió de {vista.terminal.cuenta_cierre_nombre ?? "la cuenta de tesorería"}.{" "}
+            <Enlace href={rutaAsiento(vista.asiento_apertura.id)} prefetch={false}>
+              Ver asiento No {vista.asiento_apertura.numero}
+            </Enlace>
+          </p>
+        </div>
+      ) : null}
+
+      {vista.asiento_traslado ? (
+        <div className="border-border bg-card rounded-xl border px-4 py-3 text-sm">
+          <p className="font-medium">Traslado automático al cierre</p>
+          <p className="text-muted-foreground">
+            El efectivo contado se transfirió a {vista.terminal.cuenta_cierre_nombre ?? "la cuenta de tesorería"}.{" "}
+            <Enlace href={rutaAsiento(vista.asiento_traslado.id)} prefetch={false}>
+              Ver asiento No {vista.asiento_traslado.numero}
+            </Enlace>
+          </p>
+        </div>
+      ) : null}
 
       {turno.observaciones ? (
         <div className="border-border bg-card rounded-xl border px-4 py-3 text-sm">

@@ -29,7 +29,7 @@ function rutaRelativa(ruta: string) {
 
 const ARCHIVOS = listar(POS);
 const MARCA_DIRECTA =
-  /#1e56c7|--primary|--color-primary|(?:bg|text|border|ring|fill|stroke|from|to|via|shadow|outline)-primary\b/;
+  /#ee6c22|--primary|--color-primary|(?:bg|text|border|ring|fill|stroke|from|to|via|shadow|outline)-primary\b/;
 
 describe("diseño POS estilo Alegra", () => {
   it("el turno y las ventas pendientes viven en la barra inferior, no sobre el catálogo", () => {
@@ -352,6 +352,20 @@ describe("diseño POS estilo Alegra", () => {
     }
   });
 
+  it("el botón Vender conserva el naranja de marca incluso deshabilitado", () => {
+    const panel = readFileSync(join(POS, "_components", "vender", "panel-factura.tsx"), "utf8");
+    const lineaBoton =
+      panel.split("\n").find((linea) => linea.includes("bg-pos-primario") && linea.includes("h-[43px]")) ?? "";
+
+    expect(lineaBoton, "No se encontró la línea del botón Vender en panel-factura.tsx").not.toBe("");
+    expect(
+      lineaBoton,
+      "Vender deshabilitado hereda bg-pos-primario atenuado por el disabled:opacity-50 del Button base; no redefinas el fondo disabled ni uses el gris #c2c9d6 (corrección de Waldy, 01-12-2026)",
+    ).not.toContain("disabled:bg-");
+    expect(panel, "No vuelvas al gris fijo #c2c9d6").not.toContain("#c2c9d6");
+    expect(panel, "No vuelvas al gris oscuro independiente de la marca").not.toContain("dark:disabled:bg-white/10");
+  });
+
   it("globals.css define la paleta POS (--pos-*) en claro y oscuro", () => {
     const css = readFileSync(GLOBALS, "utf8");
     const tokens = [
@@ -371,7 +385,7 @@ describe("diseño POS estilo Alegra", () => {
       expect(css, `Falta ${token} en globals.css`).toContain(`${token}:`);
       expect(css, `Falta el alias --color-${token.slice(2)} en @theme`).toContain(`--color-${token.slice(2)}:`);
     }
-    expect(css, "globals.css debe exponer el color global de marca").toContain("--brand-primary: #1e56c7;");
+    expect(css, "globals.css debe exponer el color global de marca").toContain("--brand-primary: #ee6c22;");
     expect(css, "El POS deriva su color principal de --primary, que a su vez sale de --brand-primary").toContain(
       "--pos-primario: var(--primary);",
     );

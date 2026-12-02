@@ -19,7 +19,7 @@ type EstadoCachePOS = "al-dia" | "sincronizando" | "pendiente" | "error";
  * Barra superior del shell POS, como Alegra: a la derecha el estado de la red
  * («Disponible» / «Sin conexión») y el de sincronización con su popover de tres
  * filas (Ventas, Productos y Clientes). Solo usa tokens `--pos-*` y colores
- * semánticos; nunca el azul de Medoxigas.
+ * semánticos; nunca un hex de marca suelto.
  */
 export function BarraSuperiorPos() {
   const pathname = usePathname();

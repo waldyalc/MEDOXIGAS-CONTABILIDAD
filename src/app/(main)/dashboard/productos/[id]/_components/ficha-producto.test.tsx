@@ -18,7 +18,31 @@ vi.mock("@/lib/supabase/client", () => ({
   createClient: vi.fn(),
 }));
 
+vi.mock("@/lib/productos/acciones-minimos", () => ({
+  actualizarMinimosExistencia: vi.fn(),
+}));
+
 const { FichaProducto } = await import("./ficha-producto");
+
+function fechaHace(dias: number): string {
+  return new Date(Date.now() - dias * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+function ventaKardex(dias: number, existencia: number) {
+  return {
+    tipo: "venta" as const,
+    documentoId: `venta-${dias}`,
+    numero: dias,
+    ncf: null,
+    fecha: fechaHace(dias),
+    terceroId: "88888888-8888-4888-8888-888888888888",
+    terceroNombre: "Cliente de prueba",
+    entrada: 0,
+    salida: 1,
+    costoUnitario: 390,
+    existencia,
+  };
+}
 
 const ficha: DatosFichaProducto = {
   producto: {
@@ -50,7 +74,10 @@ const ficha: DatosFichaProducto = {
   cotizaciones: [],
   conduces: [],
   existencias: [],
-  kardex: { existenciaInicial: 50, filas: [] },
+  kardex: {
+    existenciaInicial: 53,
+    filas: [ventaKardex(20, 52), ventaKardex(10, 51), ventaKardex(5, 50)],
+  },
   adjuntos: [],
 };
 
@@ -126,13 +153,29 @@ describe("FichaProducto", () => {
     expect(html).toContain("Favorito POS");
   });
 
-  it("ofrece las pestañas Datos, Códigos, Unidades y Existencias", () => {
+  it("consolida el resumen y conserva códigos, unidades y existencias dentro", () => {
     const html = fichaRender();
 
-    for (const pestana of ["Datos", "Códigos", "Unidades", "Existencias"]) {
-      expect(html).toContain(`${pestana}<span class="bg-primary`);
-    }
+    expect(html).toContain(`Resumen e inventario<span class="bg-primary`);
+    expect(html).not.toContain(`Datos<span class="bg-primary`);
+    expect(html).not.toContain(`Códigos<span class="bg-primary`);
+    expect(html).not.toContain(`Unidades<span class="bg-primary`);
+    expect(html).not.toContain(`Existencias<span class="bg-primary`);
     expect(html).not.toContain(`Combo<span class="bg-primary`);
+    expect(html).toContain("Proyección de stock");
+    expect(html).toContain("Rendimiento comercial");
+    expect(html).toContain("Existencias y mínimos por almacén");
+    expect(html).toContain("Códigos de barra");
+    expect(html).toContain("Unidades de medida");
+    expect(html).toContain("Editar mín / máx");
+  });
+
+  it("reemplaza unidades vendidas/compradas por margen real y cobertura", () => {
+    const html = fichaRender();
+
+    expect(html).toContain("Margen real");
+    expect(html).toContain("Cobertura");
+    expect(html).not.toContain("Unidades compradas");
   });
 
   it("la pestaña Combo solo existe para un combo", () => {
@@ -143,6 +186,7 @@ describe("FichaProducto", () => {
     const html = fichaRender({}, false);
 
     expect(html).not.toContain("Editar producto");
+    expect(html).not.toContain("Editar mín / máx");
     expect(html).toContain("Solo lectura");
   });
 });

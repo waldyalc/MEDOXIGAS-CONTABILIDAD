@@ -32,14 +32,14 @@ export function LoginForm({
         <CardContent className="grid p-0 md:grid-cols-2">
           <div className="flex flex-col gap-6 p-6 md:p-8">
             <div className="flex flex-col items-center gap-2 text-center">
-              <div
-                aria-hidden="true"
-                className="bg-primary text-primary-foreground flex size-14 items-center justify-center rounded-xl text-lg font-semibold"
-              >
-                MC
-              </div>
+              {/* biome-ignore lint/performance/noImgElement: logo configurable de la empresa */}
+              <img
+                src="/marca/logo-oxymat.png"
+                alt="OXYMAT, SRL"
+                className="h-14 w-auto max-w-[180px] rounded bg-white object-contain p-1"
+              />
               <h1 className="text-2xl font-bold">Bienvenido</h1>
-              <p className="text-muted-foreground text-balance">Entra a Medoxigas Contabilidad</p>
+              <p className="text-muted-foreground text-balance">Entra a OXYMAT Ferretería</p>
             </div>
             <form action={entrar}>
               <FieldGroup>
@@ -107,9 +107,9 @@ export function LoginForm({
             </form>
           </div>
           <div className="bg-muted hidden flex-col justify-center gap-2 p-8 md:flex">
-            <p className="text-2xl font-semibold tracking-tight">Medoxigas Contabilidad</p>
+            <p className="text-2xl font-semibold tracking-tight">OXYMAT Ferretería</p>
             <p className="text-muted-foreground text-sm text-balance">
-              Contabilidad y facturación para MEDOXIGAS ALC, SRL.
+              Inventario, compras, ventas, POS, nómina y contabilidad para OXYMAT, SRL.
             </p>
           </div>
         </CardContent>

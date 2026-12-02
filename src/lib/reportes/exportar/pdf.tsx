@@ -23,8 +23,8 @@ const estilos = StyleSheet.create({
     marginBottom: 10,
   },
   logo: {
-    width: 64,
-    height: 32,
+    width: 84,
+    height: 25,
     marginRight: 10,
   },
   encabezadoTexto: {
@@ -153,12 +153,12 @@ function Documento({ tabla, generadoEn }: DocumentoProps) {
   const horizontal = tabla.columnas.length > 6;
 
   return (
-    <Document title={tabla.titulo} author="MEDOXIGAS ALC, SRL" creator="MEDOXIGAS ALC, SRL">
+    <Document title={tabla.titulo} author="OXYMAT, SRL" creator="OXYMAT, SRL">
       <Page size="A4" orientation={horizontal ? "landscape" : "portrait"} style={estilos.pagina}>
         <View style={estilos.encabezado}>
-          <Image src="/marca/logo-medoxigas.png" style={estilos.logo} />
+          <Image src="/marca/logo-oxymat.png" style={estilos.logo} />
           <View style={estilos.encabezadoTexto}>
-            <Text style={estilos.empresa}>MEDOXIGAS ALC, SRL</Text>
+            <Text style={estilos.empresa}>OXYMAT, SRL</Text>
             <Text style={estilos.titulo}>{tabla.titulo}</Text>
             {tabla.subtitulo ? <Text style={estilos.subtitulo}>{tabla.subtitulo}</Text> : null}
             <Text style={estilos.generado}>Generado: {formatearFechaHora(generadoEn)}</Text>
@@ -188,7 +188,7 @@ function Documento({ tabla, generadoEn }: DocumentoProps) {
         </View>
 
         <View fixed style={estilos.pie}>
-          <Text>MEDOXIGAS ALC, SRL</Text>
+          <Text>OXYMAT, SRL</Text>
           <Text render={({ pageNumber, totalPages }) => `Página ${pageNumber} de ${totalPages}`} />
         </View>
       </Page>

@@ -6,7 +6,7 @@ import { getPlantillaImpresion } from "@/lib/plantillas-impresion/consultas";
 import { getHistorialPOS } from "@/lib/pos/consultas";
 import type { HistorialPOSFila } from "@/lib/pos/tipos";
 
-import { hoyRD, primerDiaMesRD } from "../_components/formato-pos";
+import { haceDiasRD, hoyRD } from "../_components/formato-pos";
 import { HistorialPos } from "../_components/historial/historial-pos";
 import { HidratadorSnapshotPos } from "../_components/pos-spa-shell";
 import { getContextoPOS, getTerminalesSeguro } from "../_components/servidor";
@@ -27,7 +27,7 @@ export default async function Page({
   const limpio = leerTexto(params, "limpio") === "1";
   const desdeParam = leerTexto(params, "desde");
   const hastaParam = leerTexto(params, "hasta");
-  const desde = desdeParam || (limpio ? "" : primerDiaMesRD());
+  const desde = desdeParam || (limpio ? "" : haceDiasRD(14));
   const hasta = hastaParam || (limpio ? "" : hoyRD());
   const q = leerTexto(params, "q");
   const estadoTexto = leerTexto(params, "estado");

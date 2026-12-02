@@ -129,7 +129,7 @@ const CELDA_NUMERO = "px-[3pt] py-[2.5pt] align-top text-right whitespace-nowrap
 const CELDA_ETIQUETA = "border-r border-b border-[#c9d0da] bg-[#eef0f3] px-[4pt] py-[2pt] font-bold";
 
 function nombreEmpresa(empresa: Empresa | null): string {
-  return empresa?.nombre?.trim() || "MEDOXIGAS ALC, SRL";
+  return empresa?.nombre?.trim() || "OXYMAT, SRL";
 }
 
 function datosDeFactura(
@@ -222,7 +222,7 @@ function datosDeDocumento(tipo: "cotizacion" | "conduce", vista: DocumentoVista,
 
 function Logo({ empresa, nombre, mostrar }: { empresa: Empresa | null; nombre: string; mostrar: boolean }) {
   if (!mostrar) return null;
-  const logo = empresa?.logo_url?.trim() || "/marca/logo-medoxigas.png";
+  const logo = empresa?.logo_url?.trim() || "/marca/logo-oxymat.png";
 
   return (
     // biome-ignore lint/performance/noImgElement: logo configurable de la empresa
@@ -698,7 +698,7 @@ function PieFactura({ mostrarOriginal = true }: { mostrarOriginal?: boolean }) {
   return (
     <footer className="mt-[18pt]">
       {mostrarOriginal ? <p className="text-[8pt] font-semibold">Original: Cliente</p> : null}
-      <p className="mt-[22pt] text-center text-[6pt]">Generado con Medoxigas Contabilidad</p>
+      <p className="mt-[22pt] text-center text-[6pt]">Generado con OXYMAT Ferretería</p>
       <p className="mt-[8pt] text-[8pt]">Página 1 de 1</p>
     </footer>
   );
@@ -715,7 +715,7 @@ function PieConduce() {
         <p className="border-t border-[#0a2352] pt-[3pt]">ELABORADO POR</p>
         <p className="border-t border-[#0a2352] pt-[3pt]">ACEPTADA, FIRMA Y/O SELLO Y FECHA</p>
       </div>
-      <p className="mt-[14pt] text-center text-[6pt]">Generado con Medoxigas Contabilidad</p>
+      <p className="mt-[14pt] text-center text-[6pt]">Generado con OXYMAT Ferretería</p>
     </footer>
   );
 }

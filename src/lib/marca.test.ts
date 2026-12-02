@@ -33,8 +33,8 @@ function leer(ruta: string) {
 
 describe("color global de marca", () => {
   it("expone la fuente única en TypeScript", () => {
-    expect(COLOR_MARCA_PRIMARIO).toBe("#1e56c7");
-    expect(COLOR_MARCA_PRIMARIO_OSCURO).toBe("#4d7fd6");
+    expect(COLOR_MARCA_PRIMARIO).toBe("#ee6c22");
+    expect(COLOR_MARCA_PRIMARIO_OSCURO).toBe("#ff8a3d");
   });
 
   it("la PWA, los iconos y las preferencias consumen la fuente única", () => {
@@ -55,8 +55,8 @@ describe("color global de marca", () => {
   it("globals.css define la marca y hace derivar el sistema y el POS", () => {
     const css = leer("src/app/globals.css");
 
-    expect(css).toContain("--brand-primary: #1e56c7;");
-    expect(css).toContain("--brand-primary-dark: #4d7fd6;");
+    expect(css).toContain("--brand-primary: #ee6c22;");
+    expect(css).toContain("--brand-primary-dark: #ff8a3d;");
     expect(css).toContain("--color-brand-primary: var(--brand-primary);");
     expect(css).toContain("--primary: var(--brand-primary);");
     expect(css).toContain("--primary: var(--brand-primary-dark);");
@@ -74,7 +74,7 @@ describe("color global de marca", () => {
     expect(css).not.toContain("181.912");
   });
 
-  it("el preset Medoxigas deriva sus acentos principales de la marca", () => {
+  it("el preset OXYMAT deriva sus acentos principales de la marca", () => {
     const preset = leer("src/styles/presets/medoxigas.css");
 
     for (const token of ["--primary", "--ring", "--chart-1", "--sidebar-primary", "--sidebar-ring"]) {

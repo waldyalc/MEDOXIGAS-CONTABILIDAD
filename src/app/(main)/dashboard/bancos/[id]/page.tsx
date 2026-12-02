@@ -50,10 +50,10 @@ export default async function Page({
   const { cuenta } = detalle;
   const puedeEscribir = rol !== "lector";
 
-  // Asiento del movimiento elegido en la tabla (?asiento=) o del último del período.
-  const ultimo = detalle.movimientos[detalle.movimientos.length - 1] ?? null;
+  // Asiento del movimiento elegido en la tabla (?asiento=) o del más reciente del período.
+  const reciente = detalle.movimientos[0] ?? null;
   const asiento = await resolverAsientoCuenta(detalle.movimientos, cuenta.id, busqueda.asiento);
-  const movimientoAsiento = detalle.movimientos.find((movimiento) => movimiento.asientoId === asiento?.id) ?? ultimo;
+  const movimientoAsiento = detalle.movimientos.find((movimiento) => movimiento.asientoId === asiento?.id) ?? reciente;
 
   const editable: CuentaEditable = {
     id: cuenta.id,
@@ -119,7 +119,7 @@ export default async function Page({
         </Card>
         <Card className="rounded-2xl">
           <CardContent className="flex h-full flex-col items-center justify-center gap-1 text-center">
-            <span className="text-muted-foreground text-xs">Saldo en Medoxigas</span>
+            <span className="text-muted-foreground text-xs">Saldo en OXYMAT</span>
             <span
               className={`text-2xl font-semibold tabular-nums ${
                 detalle.saldoActualCentavos < 0 ? "text-destructive" : "text-primary"
@@ -143,9 +143,6 @@ export default async function Page({
         desde={desde ?? ""}
         hasta={hasta ?? ""}
         puedeEscribir={puedeEscribir}
-        totalEntradasCentavos={detalle.totalEntradasCentavos}
-        totalSalidasCentavos={detalle.totalSalidasCentavos}
-        saldoCentavos={detalle.saldoCentavos}
       />
 
       {asiento ? (

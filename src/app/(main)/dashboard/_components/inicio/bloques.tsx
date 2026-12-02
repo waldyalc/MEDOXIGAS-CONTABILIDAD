@@ -162,8 +162,8 @@ export async function BloqueTopProductos({ desde, hasta }: Props) {
         columnaCantidad="Nº items"
         filas={top.productos.map((producto) => ({
           clave: producto.nombre,
-          avatar: producto.referencia?.slice(0, 2) ?? iniciales(producto.nombre),
-          nombre: producto.nombre,
+          avatar: producto.nombre.trim().slice(0, 2).toUpperCase(),
+          nombre: producto.referencia ? `${producto.referencia} ${producto.nombre}` : producto.nombre,
           cantidad: formatearConteo(producto.items),
           total: formatearRd(producto.total),
         }))}

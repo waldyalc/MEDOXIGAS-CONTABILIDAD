@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { aplicarDescuentoStockLocal, buscarCodigoLocal, filtrarCatalogoLocal } from "./catalogo-local";
+import {
+  aplicarDescuentoStockLocal,
+  buscarCodigoLocal,
+  filtrarCatalogoLocal,
+  ordenarCatalogoAlfabeticamente,
+} from "./catalogo-local";
 import { nuevaOperacionOffline, type OperacionOffline } from "./cola-offline";
 import type { ProductoPOS } from "./tipos";
 
@@ -61,6 +66,23 @@ describe("catálogo local del POS", () => {
     expect(filtrarCatalogoLocal(productos, { busqueda: "CANULA", categoria: "" })).toEqual([productos[0]]);
     expect(filtrarCatalogoLocal(productos, { busqueda: "can-01", categoria: "" })).toEqual([productos[0]]);
     expect(filtrarCatalogoLocal(productos, { busqueda: "metaldom", categoria: "" })).toEqual([productos[1]]);
+  });
+
+  it("ordena alfabéticamente en español, sin importar acentos y con números naturales", () => {
+    const desordenados = [
+      producto({ producto_id: "tubo-10", nombre: "Tubo 10" }),
+      producto({ producto_id: "tubo-2", nombre: "Tubo 2" }),
+      producto({ producto_id: "angulo", nombre: "ángulo" }),
+      producto({ producto_id: "alambre", nombre: "Alambre" }),
+    ];
+
+    expect(ordenarCatalogoAlfabeticamente(desordenados).map((item) => item.nombre)).toEqual([
+      "Alambre",
+      "ángulo",
+      "Tubo 2",
+      "Tubo 10",
+    ]);
+    expect(filtrarCatalogoLocal(desordenados, { busqueda: "", categoria: "" })[0]?.nombre).toBe("Alambre");
   });
 
   it("combina el texto con la categoría y vacío muestra todo", () => {

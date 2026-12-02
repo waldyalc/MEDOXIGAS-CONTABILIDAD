@@ -116,10 +116,18 @@ describe("favoritos del POS (MSG-31)", () => {
     expect(catalogo).toContain("onFavorito={onFavorito}");
 
     const vender = leer("src/app/(pos)/pos/_components/vender/vender-pos.tsx");
-    expect(vender).toContain("filtrarFavoritosPOS(catalogo, favoritosLocales)");
-    expect(vender, "el filtro ya no puede delegar solo al favorito global del servidor").not.toContain(
+    expect(vender).toContain("filtrarFavoritosPOS(fuente, favoritosLocales)");
+    expect(vender, "sin caché local el botón Favoritos consulta al servidor con solo_favoritos").toContain(
       "solo_favoritos: favoritos",
     );
+    expect(vender).toContain("actualizarFavoritoEnCatalogos(producto.producto_id, nuevoValor)");
+    expect(vender).toContain("guardarFavoritoProductoPOS(producto.producto_id, nuevoValor)");
+
+    const acciones = leer("src/app/(pos)/pos/_components/acciones-pos.ts");
+    expect(acciones).toContain("alternarFavoritoProductoPOS");
+    expect(acciones).toContain('perfil.rol !== "admin" && perfil.rol !== "contador"');
+    expect(acciones).toContain('supabase.rpc("actualizar_producto"');
+    expect(acciones).toContain("favorito_pos: favorito");
 
     const hook = leer("src/app/(pos)/pos/_components/vender/use-favoritos-pos.ts");
     expect(hook).toContain("window.localStorage");
