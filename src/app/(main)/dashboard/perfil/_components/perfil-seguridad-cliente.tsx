@@ -224,7 +224,7 @@ export function PerfilSeguridadCliente({
       <Card className="xl:col-span-2">
         <CardHeader>
           <CardTitle>Datos del perfil</CardTitle>
-          <CardDescription>Tu identidad dentro de Medoxigas Contabilidad.</CardDescription>
+          <CardDescription>Tu identidad dentro de OXYMAT Ferretería.</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-5">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center">

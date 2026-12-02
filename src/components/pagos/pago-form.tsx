@@ -540,7 +540,7 @@ export function PagoForm({
         <header className="flex min-h-20 flex-col gap-3 md:flex-row md:items-start md:justify-between md:gap-6">
           <div className="min-w-0 md:border-r md:border-slate-400/20 md:pr-4">
             <p className="flex flex-wrap items-baseline gap-2 text-base leading-6 font-semibold text-slate-700">
-              {empresa?.nombre ?? "MEDOXIGAS ALC, SRL"}
+              {empresa?.nombre ?? "OXYMAT, SRL"}
               {empresa?.rnc ? (
                 <span className="text-xs leading-4 font-medium text-slate-500">RNC {empresa.rnc}</span>
               ) : null}

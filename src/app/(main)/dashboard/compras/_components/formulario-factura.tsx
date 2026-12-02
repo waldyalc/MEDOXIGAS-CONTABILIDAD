@@ -129,14 +129,14 @@ function EncabezadoFactura({
       <div className="flex min-w-0 justify-center md:w-1/3 md:justify-start">
         {/* biome-ignore lint/performance/noImgElement: logo configurable de la empresa */}
         <img
-          src={empresa?.logo_url?.trim() || "/marca/logo-medoxigas.png"}
-          alt={empresa?.nombre ?? "Medoxigas"}
+          src={empresa?.logo_url?.trim() || "/marca/logo-oxymat.png"}
+          alt={empresa?.nombre ?? "OXYMAT, SRL"}
           className="h-[72px] w-auto object-contain md:h-24"
         />
       </div>
 
       <div className="min-w-0 text-center md:w-1/3">
-        <p className="text-base leading-6 font-semibold text-slate-700">{empresa?.nombre ?? "MEDOXIGAS ALC, SRL"}</p>
+        <p className="text-base leading-6 font-semibold text-slate-700">{empresa?.nombre ?? "OXYMAT, SRL"}</p>
         {empresa?.rnc ? <p className="text-xs leading-4 text-slate-500">RNC {empresa.rnc}</p> : null}
         {empresa?.direccion ? <p className="text-xs leading-4 text-slate-500">{empresa.direccion}</p> : null}
         {empresa?.telefono ? <p className="text-xs leading-4 text-slate-500">{empresa.telefono}</p> : null}

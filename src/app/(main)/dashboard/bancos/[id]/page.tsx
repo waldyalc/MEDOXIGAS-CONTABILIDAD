@@ -119,7 +119,7 @@ export default async function Page({
         </Card>
         <Card className="rounded-2xl">
           <CardContent className="flex h-full flex-col items-center justify-center gap-1 text-center">
-            <span className="text-muted-foreground text-xs">Saldo en Medoxigas</span>
+            <span className="text-muted-foreground text-xs">Saldo en OXYMAT</span>
             <span
               className={`text-2xl font-semibold tabular-nums ${
                 detalle.saldoActualCentavos < 0 ? "text-destructive" : "text-primary"

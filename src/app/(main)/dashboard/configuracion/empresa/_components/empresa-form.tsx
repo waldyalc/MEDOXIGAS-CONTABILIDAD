@@ -293,12 +293,8 @@ export function EmpresaForm({
               // biome-ignore lint/performance/noImgElement: logo configurable de la empresa
               <img src={logo} alt="Logo de la empresa" className="h-20 max-w-[220px] object-contain" />
             ) : (
-              // biome-ignore lint/performance/noImgElement: logo por defecto de Medoxigas
-              <img
-                src="/marca/logo-medoxigas.png"
-                alt="Logo de Medoxigas"
-                className="h-20 max-w-[220px] object-contain"
-              />
+              // biome-ignore lint/performance/noImgElement: logo por defecto de OXYMAT
+              <img src="/marca/logo-oxymat.png" alt="Logo de OXYMAT" className="h-20 max-w-[220px] object-contain" />
             )}
 
             {puedeEditar ? (

@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
@@ -306,20 +305,16 @@ export function NotaDebitoForm({ datos, impuestos, fechaHoy, facturaInicial = nu
       <FormCard className="gap-6 p-4 sm:p-5">
         <header className="flex flex-col gap-4 py-3 md:flex-row md:items-center md:justify-between md:gap-6 md:py-6 lg:py-8">
           <div className="flex min-w-0 justify-center md:w-1/3 md:justify-start">
-            <Image
-              src="/marca/logo-medoxigas.png"
-              alt={datos.empresa?.nombre ?? "Medoxigas"}
-              width={185}
-              height={96}
-              preload
+            {/* biome-ignore lint/performance/noImgElement: logo configurable de la empresa */}
+            <img
+              src={datos.empresa?.logo_url?.trim() || "/marca/logo-oxymat.png"}
+              alt={datos.empresa?.nombre ?? "OXYMAT, SRL"}
               className="h-[72px] w-auto object-contain md:h-24"
             />
           </div>
 
           <div className="min-w-0 text-center md:w-1/3">
-            <p className="text-base leading-6 font-semibold text-slate-700">
-              {datos.empresa?.nombre ?? "MEDOXIGAS ALC, SRL"}
-            </p>
+            <p className="text-base leading-6 font-semibold text-slate-700">{datos.empresa?.nombre ?? "OXYMAT, SRL"}</p>
             {datos.empresa?.rnc ? <p className="text-xs leading-4 text-slate-500">RNC {datos.empresa.rnc}</p> : null}
             {datos.empresa?.correo ? <p className="text-xs leading-4 text-slate-500">{datos.empresa.correo}</p> : null}
           </div>

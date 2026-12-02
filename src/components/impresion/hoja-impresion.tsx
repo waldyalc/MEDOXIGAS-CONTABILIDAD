@@ -42,7 +42,7 @@ interface PropsHojaImpresion {
 export type PropsPapelImpresion = Omit<PropsHojaImpresion, "classNameBoton">;
 
 function LogoEmpresa({ empresa, nombre }: { empresa: Empresa | null; nombre: string }) {
-  const logo = empresa?.logo_url?.trim() || "/marca/logo-medoxigas.png";
+  const logo = empresa?.logo_url?.trim() || "/marca/logo-oxymat.png";
 
   return (
     // biome-ignore lint/performance/noImgElement: logo configurable de la empresa
@@ -56,7 +56,7 @@ function LogoEmpresa({ empresa, nombre }: { empresa: Empresa | null; nombre: str
  * monta dentro del portal de impresión con el mismo HTML de siempre.
  */
 export function PapelImpresion(props: PropsPapelImpresion) {
-  const nombre = props.empresa?.nombre?.trim() || "MEDOXIGAS ALC, SRL";
+  const nombre = props.empresa?.nombre?.trim() || "OXYMAT, SRL";
 
   return (
     <article
@@ -99,7 +99,7 @@ export function PapelImpresion(props: PropsPapelImpresion) {
       {props.children}
 
       <footer className="mt-[18pt] text-center text-[6pt]">
-        <p>Generado por Medoxigas Contabilidad</p>
+        <p>Generado por OXYMAT Ferretería</p>
         <p className="mt-[2pt]">{formatoFechaHora(new Date().toISOString())}</p>
       </footer>
     </article>
