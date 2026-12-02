@@ -432,6 +432,7 @@ async function countRows(project, esquema, tabla) {
 const prodEnvFile = process.env.PROD_ENV_FILE ?? "/root/.supabase.env";
 const testEnvFile = process.env.TEST_ENV_FILE ?? "/root/.supabase-pruebas.env";
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+const authEnvFile = process.env.PRUEBAS_AUTH_ENV_FILE ?? path.join(repoRoot, ".env.pruebas");
 const migrationsDir = path.join(repoRoot, "supabase", "migrations");
 
 let args = { confirm: false, sinStorage: false, soloDatos: false };
@@ -871,32 +872,69 @@ async function aplicarCandados() {
 }
 
 function valorApiKey(key) {
-  return key?.api_key ?? key?.secret ?? key?.value ?? null;
+  return key?.api_key ?? key?.value ?? null;
 }
 
-async function obtenerServiceRoleKey(project) {
+async function obtenerAnonKey(project) {
   const data = await managementRequest({
     method: "GET",
     ref: project.ref,
-    ruta: "/api-keys?reveal=true",
+    ruta: "/api-keys",
     token: project.token,
   });
   const keys = normalizarRows(data);
-  const legacy = keys.find((key) => {
-    const tags = Array.isArray(key.tags) ? key.tags : [];
-    return key.name === "service_role" || tags.includes("service_role");
-  });
-  const secretKeys = keys.filter((key) => key.type === "secret" && valorApiKey(key));
-  const secretService =
-    secretKeys.find((key) => key.secret_jwt_template?.role === "service_role") ??
-    secretKeys.find((key) => key.name === "default");
-  const service = legacy && valorApiKey(legacy) ? legacy : (secretService ?? secretKeys[0]);
-  const valor = valorApiKey(service);
+  const anon =
+    keys.find((key) => key.name === "anon" && valorApiKey(key)) ??
+    keys.find((key) => key.type === "publishable" && valorApiKey(key));
+  const valor = valorApiKey(anon);
   if (!valor) {
-    fallar(`no se encontró una api key service_role/secret para ${project.ref}`);
+    fallar(`no se encontró la llave pública anon/publishable para ${project.ref}`);
   }
-  registrarSecreto(valor);
   return valor;
+}
+
+function leerCredencialesStorageAuth() {
+  const envAuth = parseEnvFile(authEnvFile);
+  const email = valorObligatorio(
+    process.env.ZZTEST_USER ?? primerValor(envAuth, ["ZZTEST_USER"]),
+    `falta ZZTEST_USER en ${authEnvFile} (requerido para sincronizar Storage vía RLS sin llaves privilegiadas)`,
+  );
+  const password = valorObligatorio(
+    process.env.ZZTEST_PASS ?? primerValor(envAuth, ["ZZTEST_PASS"]),
+    `falta ZZTEST_PASS en ${authEnvFile} (requerido para sincronizar Storage vía RLS sin llaves privilegiadas)`,
+  );
+  registrarSecreto(password);
+  return { email, password };
+}
+
+async function obtenerSesionStorage(project, credenciales) {
+  const anonKey = await obtenerAnonKey(project);
+  let respuesta;
+  try {
+    respuesta = await fetch(`https://${project.ref}.supabase.co/auth/v1/token?grant_type=password`, {
+      body: JSON.stringify({ email: credenciales.email, password: credenciales.password }),
+      headers: {
+        apikey: anonKey,
+        "content-type": "application/json",
+      },
+      method: "POST",
+      signal: AbortSignal.timeout(30000),
+    });
+  } catch (error) {
+    fallar(`Auth Storage en ${project.ref}: ${sanitizar(error instanceof Error ? error.message : error)}`);
+  }
+  const texto = await respuesta.text();
+  let data = null;
+  try {
+    data = JSON.parse(texto);
+  } catch {
+    data = null;
+  }
+  if (!respuesta.ok || !data?.access_token) {
+    fallar(`Auth Storage en ${project.ref}: HTTP ${respuesta.status} ${sanitizar(texto)}`);
+  }
+  registrarSecreto(data.access_token);
+  return { accessToken: data.access_token, anonKey };
 }
 
 function encodeStoragePath(nombre) {
@@ -906,14 +944,14 @@ function encodeStoragePath(nombre) {
     .join("/");
 }
 
-async function storageFetch({ ref, key, method, ruta, body, headers = {}, permitir404 = false }) {
+async function storageFetch({ ref, sesion, method, ruta, body, headers = {}, permitir404 = false }) {
   let respuesta;
   try {
     respuesta = await fetch(`https://${ref}.supabase.co/storage/v1${ruta}`, {
       body,
       headers: {
-        apikey: key,
-        authorization: `Bearer ${key}`,
+        apikey: sesion.anonKey,
+        authorization: `Bearer ${sesion.accessToken}`,
         ...headers,
       },
       method,
@@ -946,50 +984,36 @@ function fileSizeLimit(valor) {
   return valor ?? null;
 }
 
-function configBucketBody(bucket, incluirIdentidad) {
-  const body = {
-    allowed_mime_types: arrayTexto(bucket.allowed_mime_types),
-    file_size_limit: fileSizeLimit(bucket.file_size_limit),
-    public: Boolean(bucket.public),
-  };
-  if (incluirIdentidad) {
-    body.id = String(bucket.id);
-    body.name = String(bucket.name ?? bucket.id);
-  }
-  return body;
-}
-
-async function asegurarBuckets({ prodBuckets, testKey }) {
+async function asegurarBuckets(prodBuckets) {
   const testBuckets = await listarBuckets(destino);
   const existentes = new Set(testBuckets.map((bucket) => String(bucket.id)));
   let creados = 0;
   let actualizados = 0;
   for (const bucket of prodBuckets) {
-    const id = String(bucket.id);
+    const id = String(bucket.id ?? "");
     if (!id) {
       continue;
     }
+    const name = String(bucket.name ?? id);
+    const limit = fileSizeLimit(bucket.file_size_limit);
+    const limitSql = typeof limit === "number" ? String(limit) : "null";
+    const mimes = arrayTexto(bucket.allowed_mime_types);
+    const mimesSql =
+      mimes && mimes.length > 0 ? `array[${mimes.map((mime) => sqlLiteral(mime)).join(", ")}]::text[]` : "null";
+    await ejecutarDestino(
+      `insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+       values (${sqlLiteral(id)}, ${sqlLiteral(name)}, ${Boolean(bucket.public)}, ${limitSql}, ${mimesSql})
+       on conflict (id) do update set
+         public = excluded.public,
+         file_size_limit = excluded.file_size_limit,
+         allowed_mime_types = excluded.allowed_mime_types;`,
+      `asegurar bucket ${id}`,
+    );
     if (existentes.has(id)) {
-      await storageFetch({
-        body: JSON.stringify(configBucketBody(bucket, false)),
-        headers: { "content-type": "application/json" },
-        key: testKey,
-        method: "PUT",
-        ref: TEST_REF,
-        ruta: `/bucket/${encodeURIComponent(id)}`,
-      });
       actualizados += 1;
-      continue;
+    } else {
+      creados += 1;
     }
-    await storageFetch({
-      body: JSON.stringify(configBucketBody(bucket, true)),
-      headers: { "content-type": "application/json" },
-      key: testKey,
-      method: "POST",
-      ref: TEST_REF,
-      ruta: "/bucket",
-    });
-    creados += 1;
   }
   escribir(
     `Paso 5: buckets verificados (${prodBuckets.length} en producción, ${creados} creados y ${actualizados} actualizados en destino)`,
@@ -1009,6 +1033,7 @@ async function listarObjetosStorage(project) {
       project,
       `select bucket_id, name, metadata
        from storage.objects
+       where name is not null and name <> ''
        order by bucket_id, name
        offset ${offset}
        limit ${limite}`,
@@ -1031,14 +1056,14 @@ function metadataObjeto(metadata, campo) {
   return null;
 }
 
-async function copiarObjetoStorage({ objeto, prodKey, testKey }) {
+async function copiarObjetoStorage({ objeto, prodSesion, testSesion, upsert }) {
   const bucket = encodeURIComponent(String(objeto.bucket_id));
   const nombre = encodeStoragePath(objeto.name);
   const descarga = await storageFetch({
-    key: prodKey,
     method: "GET",
     ref: PROD_REF,
     ruta: `/object/authenticated/${bucket}/${nombre}`,
+    sesion: prodSesion,
   });
   const bytes = Buffer.from(await descarga.arrayBuffer());
   const contentType =
@@ -1046,18 +1071,20 @@ async function copiarObjetoStorage({ objeto, prodKey, testKey }) {
   const cacheControl = metadataObjeto(objeto.metadata, "cacheControl") ?? descarga.headers.get("cache-control");
   const headers = {
     "content-type": contentType,
-    "x-upsert": "true",
   };
+  if (upsert) {
+    headers["x-upsert"] = "true";
+  }
   if (cacheControl) {
     headers["cache-control"] = cacheControl;
   }
   await storageFetch({
     body: bytes,
     headers,
-    key: testKey,
     method: "POST",
     ref: TEST_REF,
     ruta: `/object/${bucket}/${nombre}`,
+    sesion: testSesion,
   });
 }
 
@@ -1108,44 +1135,35 @@ async function mapLimit(items, limite, worker) {
   return errores;
 }
 
-async function borrarObjetoStorage({ objeto, testKey }) {
-  const bucket = encodeURIComponent(String(objeto.bucket_id));
-  const nombre = encodeStoragePath(objeto.name);
-  await storageFetch({
-    key: testKey,
-    method: "DELETE",
-    permitir404: true,
-    ref: TEST_REF,
-    ruta: `/object/${bucket}/${nombre}`,
-  });
-}
-
 async function sincronizarStorage() {
-  const [prodKey, testKey, prodBuckets] = await Promise.all([
-    obtenerServiceRoleKey(prod),
-    obtenerServiceRoleKey(destino),
-    listarBuckets(prod),
-  ]);
-  await asegurarBuckets({ prodBuckets, testKey });
+  const prodBuckets = await listarBuckets(prod);
+  await asegurarBuckets(prodBuckets);
 
   const [objetosProd, objetosDestino] = await Promise.all([listarObjetosStorage(prod), listarObjetosStorage(destino)]);
-  const clavesProd = new Set(objetosProd.map(claveObjeto));
-  const extras = objetosDestino.filter((objeto) => !clavesProd.has(claveObjeto(objeto)));
-  if (!args.soloDatos && extras.length > 0) {
-    escribir(`Paso 5: eliminando ${extras.length} objetos extra en destino (solo proyecto de pruebas)`);
-    const erroresBorrado = await mapLimit(extras, CONCURRENCIA_STORAGE, async (objeto) => {
-      await borrarObjetoStorage({ objeto, testKey });
-    });
-    if (erroresBorrado.length > 0) {
-      fallar(`fallaron ${erroresBorrado.length} borrados de storage: ${sanitizar(erroresBorrado[0].message)}`);
-    }
-  } else if (extras.length > 0) {
-    escribir(`Paso 5: --solo-datos activo; se conservan ${extras.length} objetos extra en destino`);
+  const clavesDestino = new Set(objetosDestino.map(claveObjeto));
+  const pendientes = objetosProd.filter(
+    (objeto) => objeto.bucket_id === "logos" || !clavesDestino.has(claveObjeto(objeto)),
+  );
+  const omitidos = objetosProd.length - pendientes.length;
+  if (pendientes.length === 0) {
+    escribir(`Paso 5: storage al día (${omitidos} objetos ya presentes en destino)`);
+    return;
   }
 
-  escribir(`Paso 5: copiando ${objetosProd.length} objetos de storage`);
-  const errores = await mapLimit(objetosProd, CONCURRENCIA_STORAGE, async (objeto) => {
-    await copiarObjetoConReintentos({ objeto, prodKey, testKey });
+  const credenciales = leerCredencialesStorageAuth();
+  const [prodSesion, testSesion] = await Promise.all([
+    obtenerSesionStorage(prod, credenciales),
+    obtenerSesionStorage(destino, credenciales),
+  ]);
+
+  escribir(`Paso 5: copiando ${pendientes.length} objetos de storage vía RLS (${omitidos} ya existentes omitidos)`);
+  const errores = await mapLimit(pendientes, CONCURRENCIA_STORAGE, async (objeto) => {
+    await copiarObjetoConReintentos({
+      objeto,
+      prodSesion,
+      testSesion,
+      upsert: objeto.bucket_id === "logos",
+    });
   });
   if (errores.length > 0) {
     const ejemplo = errores[0];
@@ -1153,7 +1171,7 @@ async function sincronizarStorage() {
       `fallaron ${errores.length} objetos de storage (${ejemplo.item?.bucket_id}/${ejemplo.item?.name}): ${sanitizar(ejemplo.message)}`,
     );
   }
-  escribir(`Paso 5: storage copiado (${objetosProd.length} objetos)`);
+  escribir(`Paso 5: storage sincronizado (${pendientes.length} copiados, ${omitidos} ya presentes)`);
 }
 
 function formatearFila(columnas, anchos) {
@@ -1187,9 +1205,10 @@ async function verificacionFinal() {
       countRows(prod, esquema, tabla),
       countRows(destino, esquema, tabla),
     ]);
-    const estado = prodCount === destinoCount ? "OK" : "MISMATCH";
+    const coincide = esquema === "storage" ? destinoCount >= prodCount : prodCount === destinoCount;
+    const estado = coincide ? "OK" : "MISMATCH";
     lineas.push([nombre, String(prodCount), String(destinoCount), estado]);
-    if (prodCount !== destinoCount) {
+    if (!coincide) {
       fallos.push(`${nombre}: producción=${prodCount}, destino=${destinoCount}`);
     }
   }
