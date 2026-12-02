@@ -72,6 +72,11 @@ export function hoyRD(): string {
   }).format(new Date());
 }
 
+/** Fecha RD de hace `dias` días; `haceDiasRD(14)` cubre 15 días incluyendo hoy. */
+export function haceDiasRD(dias: number): string {
+  return sumarDias(hoyRD(), -Math.max(0, Math.trunc(dias)));
+}
+
 export function sumarDias(fecha: string, dias: number): string {
   const [anio, mes, dia] = fecha.split("-").map(Number);
   if (!anio || !mes || !dia) return fecha;

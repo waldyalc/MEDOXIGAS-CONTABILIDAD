@@ -6,6 +6,7 @@ import { cookies } from "next/headers";
 import { getPerfil } from "@/lib/auth/rol";
 import { getDocumentoVista } from "@/lib/cotizaciones/consultas";
 import { getEmpresa, getFacturaVista } from "@/lib/facturacion/consultas";
+import { mensajeErrorRpc } from "@/lib/facturacion/errores";
 import { centavosATexto, centavosDeDecimal } from "@/lib/pos/calculo";
 import {
   buscarProductoPorCodigo,
@@ -14,6 +15,7 @@ import {
   getResumenTurno,
   getTerminal,
 } from "@/lib/pos/consultas";
+import { idSchema } from "@/lib/pos/esquemas";
 import type {
   CierreTurnoPOS,
   ContactoPOS,
@@ -31,6 +33,7 @@ import type {
   TurnoResumenPOS,
   VentaPOSResultado,
 } from "@/lib/pos/tipos";
+import { createClient } from "@/lib/supabase/server";
 
 import {
   COOKIE_TERMINAL,
@@ -131,6 +134,32 @@ export async function buscarCatalogoPOS(
 ): Promise<Resultado<Awaited<ReturnType<typeof getProductosPOS>>>> {
   try {
     return { ok: true, data: await getProductosPOS(entrada) };
+  } catch (error) {
+    return { ok: false, error: errorDe(error) };
+  }
+}
+
+/** Marca global del catálogo POS; la UI conserva su cambio local aunque esta escritura falle. */
+export async function alternarFavoritoProductoPOS(
+  productoId: string,
+  favorito: boolean,
+): Promise<Resultado<{ id: string; favorito: boolean }>> {
+  const perfil = await getPerfil();
+  if (!perfil || (perfil.rol !== "admin" && perfil.rol !== "contador")) {
+    return { ok: false, error: "No tienes permiso para cambiar favoritos del catálogo." };
+  }
+  if (!idSchema.safeParse(productoId).success) return { ok: false, error: "El producto no es válido." };
+  if (typeof favorito !== "boolean") return { ok: false, error: "El favorito del POS no es válido." };
+
+  try {
+    const supabase = await createClient();
+    const { error } = await supabase.rpc("actualizar_producto", {
+      p_id: productoId,
+      p: { favorito_pos: favorito },
+    });
+
+    if (error) return { ok: false, error: mensajeErrorRpc(error) };
+    return { ok: true, data: { id: productoId, favorito } };
   } catch (error) {
     return { ok: false, error: errorDe(error) };
   }
@@ -277,7 +306,7 @@ export async function detalleVentaPOS(id: string): Promise<Resultado<DetalleVent
           total: decimalDe(nota.total),
           estado: nota.estado,
         })),
-        terminal_nombre: complemento.turno?.terminal_nombre ?? contexto.terminal?.nombre ?? null,
+        terminal_nombre: complemento.turno?.terminal_nombre ?? null,
         turno: complemento.turno,
         cajero: complemento.cajero,
         vendedor: complemento.vendedor,

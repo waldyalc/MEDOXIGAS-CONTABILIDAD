@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 
+import { facturaVentaAPdf, nombreArchivoFacturaPdf } from "./factura-pdf";
 import {
   armarCartaCotizacion,
   armarCartaFactura,
@@ -569,5 +570,22 @@ describe("armarCartaCotizacion", () => {
     expect(carta.vista.lineas[0]).toMatchObject({ cantidad: 2, precio: 100, total: 236 });
     expect(carta.vista.facturaRelacionada).toBeNull();
     expect(carta.vista.empresa?.rnc).toBe("131234567");
+  });
+});
+
+describe("facturaVentaAPdf", () => {
+  test("genera un PDF Carta real con datos completos de la venta", async () => {
+    const venta = ventaEjemplo();
+    const blob = await facturaVentaAPdf(venta, {
+      mostrarLogo: false,
+      notas: "Nota de prueba",
+      terminos: "Término de prueba",
+    });
+
+    expect(blob.type).toBe("application/pdf");
+    expect(blob.size).toBeGreaterThan(1_000);
+    const inicio = new Uint8Array(await blob.arrayBuffer()).slice(0, 5);
+    expect(new TextDecoder().decode(inicio)).toBe("%PDF-");
+    expect(nombreArchivoFacturaPdf(venta)).toBe("factura-B0200000015.pdf");
   });
 });

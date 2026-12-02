@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 
 import { FileText, Loader2, Printer, ReceiptText, RotateCcw } from "@/components/icons";
 import { PillEstado } from "@/components/listas/tabla-lista";
-import { CartaFacturaPOS } from "@/components/pos/documento-carta-pos";
 import { ImpresionPos } from "@/components/pos/impresion-pos";
 import { TicketPos } from "@/components/pos/ticket-pos";
 import { Button } from "@/components/ui/button";
@@ -16,7 +15,7 @@ import { formatoCantidad, formatoMoneda } from "@/lib/facturacion/formato";
 import type { Empresa } from "@/lib/facturacion/tipos";
 import { formatoDia, formatoFechaHora } from "@/lib/formato";
 import { guardarDetalleVentaOffline, leerDetalleVentaOffline } from "@/lib/pos/cache-vistas-offline";
-import { armarCartaFactura, armarTicketFactura } from "@/lib/pos/impresion";
+import { armarTicketFactura } from "@/lib/pos/impresion";
 import type { PlantillaTicket, VentaPOSResultado } from "@/lib/pos/tipos";
 
 import { detalleVentaPOS, ticketVentaPOS } from "../acciones-pos";
@@ -28,10 +27,20 @@ const MENSAJE_VENTA_NO_GUARDADA = "Esta venta no está guardada en este disposit
 const MENSAJE_TICKET_NO_GUARDADO =
   "Esta venta no está guardada en este dispositivo. Conéctate a internet para imprimirla.";
 
+function descargarBlob(blob: Blob, nombre: string): void {
+  const url = URL.createObjectURL(blob);
+  const enlace = document.createElement("a");
+  enlace.href = url;
+  enlace.download = nombre;
+  document.body.appendChild(enlace);
+  enlace.click();
+  enlace.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1_000);
+}
+
 export function DetalleVentaPos({
   facturaId,
   onCerrar,
-  empresa,
   plantillaTicket,
   plantillaFactura,
   puedeEscribir,
@@ -48,10 +57,8 @@ export function DetalleVentaPos({
   const [detalle, setDetalle] = useState<DetalleVentaPOS | null>(null);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [imprimiendo, setImprimiendo] = useState<"ticket" | "carta" | null>(null);
-  const [trabajo, setTrabajo] = useState<
-    { tipo: "ticket"; datos: VentaPOSResultado } | { tipo: "carta"; datos: VentaPOSResultado } | null
-  >(null);
+  const [imprimiendo, setImprimiendo] = useState<"ticket" | "pdf" | null>(null);
+  const [trabajo, setTrabajo] = useState<VentaPOSResultado | null>(null);
 
   const cargar = useCallback(
     async (id: string) => {
@@ -110,46 +117,72 @@ export function DetalleVentaPos({
     void cargar(facturaId);
   }, [facturaId, cargar]);
 
-  async function imprimir(tipo: "ticket" | "carta") {
-    if (!facturaId) return;
-    setImprimiendo(tipo);
-    try {
-      let mensaje: string | null = null;
-      if (offline.estado !== "offline" && navigator.onLine) {
-        try {
-          const resultado = await ticketVentaPOS(facturaId);
-          if (resultado.ok && resultado.data) {
-            setTrabajo({ tipo, datos: resultado.data });
-            // Guarda el ticket junto al detalle ya cargado (o al cacheado).
-            const detalleParaCache =
-              detalle ?? (await leerDetalleVentaOffline(offline.ambito, facturaId).catch(() => undefined))?.detalle;
-            if (detalleParaCache) {
-              await guardarDetalleVentaOffline(offline.ambito, facturaId, {
-                detalle: detalleParaCache,
-                ticket: resultado.data,
-              }).catch(() => undefined);
-            }
-            return;
-          }
-          mensaje = resultado.ok ? "No se pudo cargar la venta." : capitalizar(resultado.error);
-        } catch {
-          mensaje = "No se pudo conectar con el servidor.";
-        }
-      }
+  async function obtenerVentaParaImpresion(): Promise<{ datos?: VentaPOSResultado; mensaje: string | null }> {
+    if (!facturaId) return { mensaje: null };
 
-      const cache = await leerDetalleVentaOffline(offline.ambito, facturaId).catch(() => undefined);
-      if (cache) {
-        setTrabajo({ tipo, datos: cache.ticket });
-        return;
+    let mensaje: string | null = null;
+    if (offline.estado !== "offline" && navigator.onLine) {
+      try {
+        const resultado = await ticketVentaPOS(facturaId);
+        if (resultado.ok && resultado.data) {
+          // Guarda el ticket junto al detalle ya cargado (o al cacheado).
+          const detalleParaCache =
+            detalle ?? (await leerDetalleVentaOffline(offline.ambito, facturaId).catch(() => undefined))?.detalle;
+          if (detalleParaCache) {
+            await guardarDetalleVentaOffline(offline.ambito, facturaId, {
+              detalle: detalleParaCache,
+              ticket: resultado.data,
+            }).catch(() => undefined);
+          }
+          return { datos: resultado.data, mensaje: null };
+        }
+        mensaje = resultado.ok ? "No se pudo cargar la venta." : capitalizar(resultado.error);
+      } catch {
+        mensaje = "No se pudo conectar con el servidor.";
       }
-      setError(mensaje ?? MENSAJE_TICKET_NO_GUARDADO);
+    }
+
+    const cache = await leerDetalleVentaOffline(offline.ambito, facturaId).catch(() => undefined);
+    if (cache) return { datos: cache.ticket, mensaje: null };
+    return { mensaje: mensaje ?? MENSAJE_TICKET_NO_GUARDADO };
+  }
+
+  async function imprimirTicket() {
+    setImprimiendo("ticket");
+    try {
+      const resultado = await obtenerVentaParaImpresion();
+      if (resultado.datos) {
+        setTrabajo(resultado.datos);
+      } else {
+        setError(resultado.mensaje ?? MENSAJE_TICKET_NO_GUARDADO);
+      }
     } finally {
       setImprimiendo(null);
     }
   }
 
-  const mostrarLogo = plantillaFactura.mostrarLogo && Boolean(empresa?.logo_url);
-  const puedeCarta = Boolean(empresa?.nombre?.trim());
+  async function descargarPdf() {
+    setImprimiendo("pdf");
+    try {
+      const resultado = await obtenerVentaParaImpresion();
+      if (!resultado.datos) {
+        setError(resultado.mensaje ?? MENSAJE_TICKET_NO_GUARDADO);
+        return;
+      }
+
+      const { facturaVentaAPdf, nombreArchivoFacturaPdf } = await import("@/lib/pos/factura-pdf");
+      const blob = await facturaVentaAPdf(resultado.datos, plantillaFactura);
+      descargarBlob(blob, nombreArchivoFacturaPdf(resultado.datos));
+    } catch {
+      setError("No se pudo generar el PDF. Revisa tu conexión e inténtalo de nuevo.");
+    } finally {
+      setImprimiendo(null);
+    }
+  }
+
+  const origenVenta = detalle?.turno
+    ? `Terminal ${detalle.terminal_nombre ?? "—"} · Turno No ${detalle.turno.numero}`
+    : "Contabilidad";
 
   return (
     <>
@@ -205,8 +238,7 @@ export function DetalleVentaPos({
                   </PillEstado>
                 </div>
                 <p className="text-muted-foreground text-xs">
-                  {`Factura No ${detalle.factura.numero} · ${formatoFechaHora(detalle.factura.creado_en)} · Terminal ${detalle.terminal_nombre ?? "—"} · `}
-                  {detalle.turno ? `Turno No ${detalle.turno.numero}` : "Sin turno"}
+                  {`Factura No ${detalle.factura.numero} · ${formatoFechaHora(detalle.factura.creado_en)} · ${origenVenta}`}
                   {` · Cajero ${detalle.cajero ?? "—"}`}
                 </p>
               </div>
@@ -216,7 +248,7 @@ export function DetalleVentaPos({
                   variant="outline"
                   className="h-10 gap-1.5"
                   disabled={imprimiendo !== null}
-                  onClick={() => void imprimir("ticket")}
+                  onClick={() => void imprimirTicket()}
                 >
                   {imprimiendo === "ticket" ? (
                     <Loader2 className="animate-spin" aria-hidden="true" />
@@ -228,16 +260,15 @@ export function DetalleVentaPos({
                 <Button
                   variant="ghost"
                   className="h-10 gap-1.5"
-                  disabled={imprimiendo !== null || !puedeCarta}
-                  title={puedeCarta ? undefined : "Falta el nombre de la empresa en Configuración."}
-                  onClick={() => void imprimir("carta")}
+                  disabled={imprimiendo !== null}
+                  onClick={() => void descargarPdf()}
                 >
-                  {imprimiendo === "carta" ? (
+                  {imprimiendo === "pdf" ? (
                     <Loader2 className="animate-spin" aria-hidden="true" />
                   ) : (
                     <FileText aria-hidden="true" />
                   )}
-                  PDF Carta
+                  Descargar PDF
                 </Button>
                 {detalle.factura.estado !== "anulada" && puedeEscribir ? (
                   <Button
@@ -443,21 +474,11 @@ export function DetalleVentaPos({
 
       {trabajo ? (
         <ImpresionPos
-          titulo={`factura-${trabajo.datos.factura.ncf ?? trabajo.datos.factura.numero}`}
-          ancho={trabajo.tipo === "ticket" ? plantillaTicket.ancho_mm : undefined}
+          titulo={`factura-${trabajo.factura.ncf ?? trabajo.factura.numero}`}
+          ancho={plantillaTicket.ancho_mm}
           onCerrar={() => setTrabajo(null)}
         >
-          {trabajo.tipo === "ticket" ? (
-            <TicketPos payload={armarTicketFactura(trabajo.datos, plantillaTicket)} />
-          ) : (
-            <CartaFacturaPOS
-              datos={armarCartaFactura(trabajo.datos, {
-                mostrarLogo,
-                notas: plantillaFactura.notas,
-                terminos: plantillaFactura.terminos,
-              })}
-            />
-          )}
+          <TicketPos payload={armarTicketFactura(trabajo, plantillaTicket)} />
         </ImpresionPos>
       ) : null}
     </>
