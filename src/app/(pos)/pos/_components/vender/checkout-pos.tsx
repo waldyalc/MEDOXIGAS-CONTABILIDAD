@@ -57,7 +57,6 @@ import { esquemaVenta, MAXIMO_PAGOS_VENTA, mensajeValidacion } from "@/lib/pos/e
 import { armarTicketPrefactura, type EntradaTicketOffline } from "@/lib/pos/impresion";
 import type { LineaVenta, MetodoPOS, PlantillaTicket, VentaPOSResultado } from "@/lib/pos/tipos";
 import { armarVentaLocalResultado } from "@/lib/pos/venta-local";
-import { createClient } from "@/lib/supabase/client";
 
 import { useCarritoPOS } from "../carrito-pos-provider";
 import { capitalizar, formatoMonedaPOS, hoyRD, textoAMonto } from "../formato-pos";
@@ -116,7 +115,6 @@ export function CheckoutPos({
   turno,
   empresa,
   numeraciones,
-  vendedoresIniciales,
   cuentas,
   contactos,
   consumidorFinalId,
@@ -139,7 +137,6 @@ export function CheckoutPos({
   turno: { id: string; numero: number } | null;
   empresa: Empresa | null;
   numeraciones: Numeracion[];
-  vendedoresIniciales?: { id: string; nombre: string }[];
   cuentas: { id: string; nombre: string; es_caja_banco?: boolean; tipo_banco?: string | null }[];
   contactos: (ContactoBuscado & { direccion?: string | null; telefono?: string | null })[];
   consumidorFinalId: string | null;
@@ -159,7 +156,6 @@ export function CheckoutPos({
   const [filas, setFilas] = useState<FilaCombinada[]>([]);
   const [bancoTransferenciaId, setBancoTransferenciaId] = useState("");
   const [notas, setNotas] = useState("");
-  const [vendedores, setVendedores] = useState<{ id: string; nombre: string }[]>(vendedoresIniciales ?? []);
   const [aviso, setAviso] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -225,27 +221,6 @@ export function CheckoutPos({
     setRecibido(total);
     setAplicado(total);
   }, [abierto, total, venta]);
-
-  useEffect(() => {
-    if (vendedoresIniciales?.length) setVendedores(vendedoresIniciales);
-  }, [vendedoresIniciales]);
-
-  useEffect(() => {
-    if (!abierto || !navigator.onLine || offline.estado === "offline") return;
-    let activo = true;
-    const supabase = createClient();
-    supabase
-      .from("vendedores")
-      .select("id, nombre")
-      .eq("activo", true)
-      .order("nombre")
-      .then(({ data }) => {
-        if (activo && data) setVendedores(data);
-      });
-    return () => {
-      activo = false;
-    };
-  }, [abierto, offline.estado]);
 
   useEffect(() => {
     if (!enviando) {
@@ -433,7 +408,7 @@ export function CheckoutPos({
       contacto_id: cotizacion ? null : activa.contactoId || null,
       lista_precio_id: cotizacion ? null : activa.listaPrecioId || null,
       numeracion_id: activa.numeracionId || null,
-      vendedor_id: cotizacion ? null : activa.vendedorId || null,
+      vendedor_id: null,
       ...(notas.trim() ? { notas: notas.trim() } : {}),
       fecha: hoy,
       ...(cotizacion ? { cotizacion_id: cotizacion.id } : { lineas: lineasPayload() }),
@@ -493,7 +468,6 @@ export function CheckoutPos({
             itbis_tasa: linea.itbisTasa,
           }),
         }));
-        const vendedorActual = vendedores.find((vendedor) => vendedor.id === activa.vendedorId) ?? null;
         const detalle: Omit<EntradaTicketOffline, "folio"> = {
           empresa,
           cliente,
@@ -519,7 +493,7 @@ export function CheckoutPos({
               turno,
               empresa,
               cliente,
-              vendedor: vendedorActual,
+              vendedor: null,
               cuentas,
               lineas: lineasLocales,
               pagos,
@@ -528,7 +502,7 @@ export function CheckoutPos({
             });
             ventaLocalCreada = ventaLocal;
             return {
-              pestana: activa,
+              pestana: { ...activa, vendedorId: "" },
               venta: ventaLocal,
               numeracion: { id: numeracion.id, prefijo: numeracion.prefijo },
               ticket: detalle,
@@ -593,20 +567,10 @@ export function CheckoutPos({
     onCerrar();
   }
 
-  const camposCobro = (
-    <CamposCobro
-      vendedores={vendedores}
-      vendedorId={activa.vendedorId}
-      onVendedor={carrito.setVendedor}
-      notas={notas}
-      onNotas={setNotas}
-      vendedorDeshabilitado={cotizacion !== null}
-    />
-  );
+  const camposCobro = <CamposCobro notas={notas} onNotas={setNotas} />;
 
   // Ticket de soporte de una venta que no se pudo guardar: prefactura sin NCF.
   const clienteSoporte = contactos.find((contacto) => contacto.id === activa.contactoId) ?? null;
-  const vendedorSoporte = vendedores.find((vendedor) => vendedor.id === activa.vendedorId) ?? null;
   const lineasSoporte: LineaVenta[] = activa.lineas.map((linea) => {
     const totalesLinea = calcularLineaPOS({
       cantidad: linea.cantidad,
@@ -645,7 +609,7 @@ export function CheckoutPos({
               : null,
             lineas: lineasSoporte,
             totales: { ...totales, otros_impuestos: "0", propina: "0" },
-            vendedor: vendedorSoporte,
+            vendedor: null,
             fecha: hoyRD(),
           },
           plantillaTicket,
@@ -1191,60 +1155,18 @@ function cuentaDeFila(
   return cuentaTarjetaId;
 }
 
-function CamposCobro({
-  vendedores,
-  vendedorId,
-  onVendedor,
-  notas,
-  onNotas,
-  vendedorDeshabilitado,
-}: {
-  vendedores: { id: string; nombre: string }[];
-  vendedorId: string;
-  onVendedor: (vendedorId: string) => void;
-  notas: string;
-  onNotas: (notas: string) => void;
-  vendedorDeshabilitado: boolean;
-}) {
+function CamposCobro({ notas, onNotas }: { notas: string; onNotas: (notas: string) => void }) {
   return (
-    <div className="flex flex-col gap-3">
-      {vendedores.length > 0 ? (
-        <div className="flex flex-col gap-1">
-          <Label htmlFor="cobro-vendedor">Vendedor</Label>
-          <Select
-            items={[
-              { value: NINGUNO, label: "Seleccionar" },
-              ...vendedores.map((vendedor) => ({ value: vendedor.id, label: vendedor.nombre })),
-            ]}
-            value={vendedorId === "" ? NINGUNO : vendedorId}
-            onValueChange={(valor) => onVendedor(valor === NINGUNO ? "" : (valor ?? ""))}
-            disabled={vendedorDeshabilitado}
-          >
-            <SelectTrigger id="cobro-vendedor" className="h-12 w-full rounded-[5px]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent alignItemWithTrigger={false}>
-              <SelectItem value={NINGUNO}>Seleccionar</SelectItem>
-              {vendedores.map((vendedor) => (
-                <SelectItem key={vendedor.id} value={vendedor.id}>
-                  {vendedor.nombre}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      ) : null}
-      <div className="flex flex-col gap-1">
-        <Label htmlFor="cobro-observaciones">Observaciones</Label>
-        <Textarea
-          id="cobro-observaciones"
-          value={notas}
-          maxLength={500}
-          placeholder="Ingresa tu observación"
-          className="min-h-[100px] rounded-[5px]"
-          onChange={(evento) => onNotas(evento.target.value)}
-        />
-      </div>
+    <div className="flex flex-col gap-1">
+      <Label htmlFor="cobro-observaciones">Observaciones</Label>
+      <Textarea
+        id="cobro-observaciones"
+        value={notas}
+        maxLength={500}
+        placeholder="Ingresa tu observación"
+        className="min-h-[100px] rounded-[5px]"
+        onChange={(evento) => onNotas(evento.target.value)}
+      />
     </div>
   );
 }

@@ -78,7 +78,6 @@ export interface PanelFacturaProps {
   plantillaTicket: PlantillaTicket;
   numeraciones: Numeracion[];
   listas: { id: string; nombre: string }[];
-  vendedores: { id: string; nombre: string }[];
   contactos: ContactoResumen[];
   /** Contacto «Consumidor final» resuelto por RNC; null si no existe en la base. */
   consumidorFinalId: string | null;
@@ -116,7 +115,6 @@ export function PanelFactura({
   plantillaTicket,
   numeraciones,
   listas,
-  vendedores,
   contactos,
   consumidorFinalId,
   impuestos,
@@ -195,7 +193,6 @@ export function PanelFactura({
   });
 
   const contactoActual = contactos.find((contacto) => contacto.id === activa.contactoId) ?? null;
-  const vendedorActual = vendedores.find((vendedor) => vendedor.id === activa.vendedorId) ?? null;
   const numeracionActual = numeraciones.find((numeracion) => numeracion.id === activa.numeracionId) ?? null;
   const avisoCreditoFiscal =
     esComprobanteCreditoFiscal(numeracionActual?.tipo_comprobante) &&
@@ -212,7 +209,7 @@ export function PanelFactura({
       : null,
     lineas: lineasVenta,
     totales: { ...totales, otros_impuestos: "0", propina: "0" },
-    vendedor: vendedorActual,
+    vendedor: null,
   };
 
   const payloadPrevia: TicketPOSPayload | null =
@@ -428,38 +425,6 @@ export function PanelFactura({
             Nuevo
           </Button>
         </div>
-
-        {vendedores.length > 0 ? (
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="vendedor-pos" className="text-pos-texto text-sm font-normal">
-              Vendedor
-            </Label>
-            <Select
-              items={[
-                { value: NINGUNO, label: "Sin vendedor" },
-                ...vendedores.map((vendedor) => ({ value: vendedor.id, label: vendedor.nombre })),
-              ]}
-              value={activa.vendedorId === "" ? NINGUNO : activa.vendedorId}
-              onValueChange={(valor) => carrito.setVendedor(valor === NINGUNO ? "" : (valor ?? ""))}
-              disabled={cotizacion !== null}
-            >
-              <SelectTrigger
-                id="vendedor-pos"
-                className="h-10 w-full border-slate-300 shadow-none data-[size=default]:h-10 dark:border-input"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent alignItemWithTrigger={false}>
-                <SelectItem value={NINGUNO}>Sin vendedor</SelectItem>
-                {vendedores.map((vendedor) => (
-                  <SelectItem key={vendedor.id} value={vendedor.id}>
-                    {vendedor.nombre}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        ) : null}
 
         {cotizacion ? (
           <div className="bg-muted/50 flex items-center justify-between gap-2 rounded-lg px-2 py-1.5">

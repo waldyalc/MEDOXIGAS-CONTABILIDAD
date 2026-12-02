@@ -117,7 +117,6 @@ export function VenderPos({
   impuestos,
   numeraciones,
   listas,
-  vendedores,
   contactos,
   consumidorFinalId,
   cuentas,
@@ -141,7 +140,6 @@ export function VenderPos({
   impuestos: Impuesto[];
   numeraciones: Numeracion[];
   listas: { id: string; nombre: string }[];
-  vendedores: { id: string; nombre: string }[];
   contactos: ContactoResumen[];
   consumidorFinalId: string | null;
   cuentas: { id: string; nombre: string; es_caja_banco?: boolean; tipo_banco?: string | null }[];
@@ -344,10 +342,9 @@ export function VenderPos({
       numeraciones,
       listas,
       cuentas,
-      vendedores,
     }).catch(() => undefined);
     void conBloqueoOffline(ambito, () => actualizarPisoNcfLocal(ambito, numeraciones)).catch(() => undefined);
-  }, [ambito, terminal, turno, empresa, numeraciones, listas, cuentas, vendedores]);
+  }, [ambito, terminal, turno, empresa, numeraciones, listas, cuentas]);
 
   /**
    * Catálogo completo en memoria para buscar y escanear sin red. Se lee del
@@ -813,7 +810,7 @@ export function VenderPos({
           terminalId: terminal.id,
           fecha: hoy,
           vencimiento: sumarDias(hoy, 30),
-          pestana: activa,
+          pestana: { ...activa, vendedorId: "" },
         }),
       );
 
@@ -941,7 +938,6 @@ export function VenderPos({
               plantillaTicket={terminal.plantilla_ticket}
               numeraciones={numeraciones}
               listas={listas}
-              vendedores={vendedores}
               contactos={listaContactos}
               consumidorFinalId={consumidorFinalId}
               impuestos={impuestos}
@@ -996,7 +992,6 @@ export function VenderPos({
                 plantillaTicket={terminal.plantilla_ticket}
                 numeraciones={numeraciones}
                 listas={listas}
-                vendedores={vendedores}
                 contactos={listaContactos}
                 consumidorFinalId={consumidorFinalId}
                 impuestos={impuestos}
@@ -1040,7 +1035,6 @@ export function VenderPos({
         turno={turnoActual}
         empresa={empresa}
         numeraciones={numeraciones}
-        vendedoresIniciales={vendedores}
         cuentas={cuentas}
         contactos={listaContactos}
         consumidorFinalId={consumidorFinalId}
