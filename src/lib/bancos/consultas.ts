@@ -149,18 +149,20 @@ export async function getDatosBancos(): Promise<DatosBancos> {
   }
 
   return {
-    cuentas: saldos.filas.map((fila) => {
-      const cuenta = detalle.get(fila.cuenta_id);
-      return {
-        id: fila.cuenta_id,
-        codigo: fila.codigo,
-        nombre: fila.nombre,
-        saldo: fila.saldo,
-        tipoBanco: cuenta?.tipo_banco ?? null,
-        numeroCuenta: cuenta?.numero_cuenta ?? null,
-        conciliacion: resumenPorCuenta.get(fila.cuenta_id) ?? null,
-      };
-    }),
+    cuentas: saldos.filas
+      .filter((fila) => detalle.get(fila.cuenta_id)?.activa === true)
+      .map((fila) => {
+        const cuenta = detalle.get(fila.cuenta_id);
+        return {
+          id: fila.cuenta_id,
+          codigo: fila.codigo,
+          nombre: fila.nombre,
+          saldo: fila.saldo,
+          tipoBanco: cuenta?.tipo_banco ?? null,
+          numeroCuenta: cuenta?.numero_cuenta ?? null,
+          conciliacion: resumenPorCuenta.get(fila.cuenta_id) ?? null,
+        };
+      }),
     cuentasCajaBanco: cuentas
       .filter((cuenta) => cuenta.es_caja_banco && cuenta.activa && cuenta.acepta_movimientos)
       .map(resumirCuenta),
@@ -588,7 +590,7 @@ export async function getIngresosGastosMensual(): Promise<PuntoIngresosGastos[]>
 
   const cliente = await createClient();
   const cuentas = await getCuentas();
-  const ids = cuentas.filter((cuenta) => cuenta.es_caja_banco).map((cuenta) => cuenta.id);
+  const ids = cuentas.filter((cuenta) => cuenta.es_caja_banco && cuenta.activa).map((cuenta) => cuenta.id);
   if (ids.length === 0) return puntos;
 
   const desde = `${puntos[0]?.clave}-01`;

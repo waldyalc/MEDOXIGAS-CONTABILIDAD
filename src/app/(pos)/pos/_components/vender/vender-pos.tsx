@@ -19,7 +19,12 @@ import type { Numeracion } from "@/lib/numeraciones/tipos";
 import { crearCotizacionPOS } from "@/lib/pos/acciones";
 import { conBloqueoOffline, guardarOffline, leerOffline } from "@/lib/pos/almacen-offline";
 import { cargarCatalogoCompletoOffline } from "@/lib/pos/cache-catalogo-offline";
-import { aplicarDescuentoStockLocal, buscarCodigoLocal, filtrarCatalogoLocal } from "@/lib/pos/catalogo-local";
+import {
+  aplicarDescuentoStockLocal,
+  buscarCodigoLocal,
+  filtrarCatalogoLocal,
+  ordenarCatalogoAlfabeticamente,
+} from "@/lib/pos/catalogo-local";
 import { type DatosContactoRapidoOffline, guardarContactoOffline } from "@/lib/pos/contactos-offline";
 import { enlaceCotizacionPOS, payloadCotizacionPOS } from "@/lib/pos/cotizaciones";
 import { filtrarFavoritosPOS } from "@/lib/pos/favoritos";
@@ -27,7 +32,11 @@ import type { TicketPOSPayload } from "@/lib/pos/impresion";
 import { actualizarPisoNcfLocal } from "@/lib/pos/ncf-local";
 import type { CotizacionPOSResultado, PlantillaTicket, ProductoPOS, ProductoPOSCodigo } from "@/lib/pos/tipos";
 
-import { buscarCatalogoPOS, buscarCodigoPOS } from "../acciones-pos";
+import {
+  buscarCatalogoPOS,
+  buscarCodigoPOS,
+  alternarFavoritoProductoPOS as guardarFavoritoProductoPOS,
+} from "../acciones-pos";
 import { useCarritoPOS } from "../carrito-pos-provider";
 import { capitalizar, formatoMonedaPOS, hoyRD, sumarDias } from "../formato-pos";
 import { useOfflinePOS } from "../offline-pos-provider";
@@ -41,6 +50,37 @@ import { PanelFactura } from "./panel-factura";
 import { useFavoritosPOS } from "./use-favoritos-pos";
 
 const TAMANO_LOTE = 50;
+const CLAVE_FAVORITOS_SNAPSHOT = "pos:favoritos-snapshots:v2";
+
+function claveSnapshotsFavoritos(claveCatalogo: string): string {
+  return `${CLAVE_FAVORITOS_SNAPSHOT}:${claveCatalogo}`;
+}
+
+function leerSnapshotsFavoritos(claveCatalogo: string): Map<string, ProductoPOS> {
+  const mapa = new Map<string, ProductoPOS>();
+  try {
+    const crudo = window.localStorage.getItem(claveSnapshotsFavoritos(claveCatalogo));
+    if (!crudo) return mapa;
+    const datos: unknown = JSON.parse(crudo);
+    if (!Array.isArray(datos)) return mapa;
+    for (const item of datos) {
+      if (item && typeof item === "object" && typeof (item as ProductoPOS).producto_id === "string") {
+        mapa.set((item as ProductoPOS).producto_id, item as ProductoPOS);
+      }
+    }
+  } catch {
+    // Modo privado o almacenamiento no disponible.
+  }
+  return mapa;
+}
+
+function guardarSnapshotsFavoritos(claveCatalogo: string, mapa: Map<string, ProductoPOS>): void {
+  try {
+    window.localStorage.setItem(claveSnapshotsFavoritos(claveCatalogo), JSON.stringify([...mapa.values()]));
+  } catch {
+    // Cuota llena o modo privado.
+  }
+}
 
 function desdeCodigo(producto: ProductoPOSCodigo): ProductoPOS {
   return {
@@ -177,12 +217,29 @@ export function VenderPos({
   catalogoRef.current = catalogoServidor;
   const catalogoLocalRef = useRef<ProductoPOS[] | null>(null);
   catalogoLocalRef.current = catalogoLocal;
+  const favoritosSesionRef = useRef(new Map<string, ProductoPOS>());
+  const [versionSnapshotsFavoritos, setVersionSnapshotsFavoritos] = useState(0);
   const contactosRef = useRef(listaContactos);
+
+  useEffect(() => {
+    favoritosSesionRef.current = leerSnapshotsFavoritos(claveCatalogo);
+    setVersionSnapshotsFavoritos((actual) => actual + 1);
+  }, [claveCatalogo]);
   contactosRef.current = listaContactos;
   const estadoConexionRef = useRef(estadoConexion);
   estadoConexionRef.current = estadoConexion;
   const generacionCatalogo = useRef(0);
   const conexionPrevia = useRef(estadoConexion);
+
+  const actualizarFavoritoEnCatalogos = useCallback((productoId: string, valor: boolean) => {
+    const actualizar = (items: ProductoPOS[]) =>
+      items.map((item) => (item.producto_id === productoId ? { ...item, favorito_pos: valor } : item));
+
+    setCatalogoServidor((actual) => actualizar(actual));
+    setCatalogoLocal((actual) => (actual === null ? actual : actualizar(actual)));
+    catalogoRef.current = actualizar(catalogoRef.current);
+    if (catalogoLocalRef.current) catalogoLocalRef.current = actualizar(catalogoLocalRef.current);
+  }, []);
 
   const numeracionValida = numeraciones.some((numeracion) => numeracion.id === carrito.activa.numeracionId);
   const sinCaja = !cuentas.some((cuenta) => cuenta.id === terminal.cuenta_efectivo_id);
@@ -401,12 +458,7 @@ export function VenderPos({
             setErrorCatalogo("Esta lista de precios todavía no está guardada para trabajar sin conexión.");
             return;
           }
-          const texto = busqueda.toLocaleLowerCase("es").trim();
-          const datos = guardado.productos.filter(
-            (producto) =>
-              (!categoria || producto.categoria_id === categoria) &&
-              (!texto || `${producto.nombre} ${producto.referencia ?? ""}`.toLocaleLowerCase("es").includes(texto)),
-          );
+          const datos = filtrarCatalogoLocal(guardado.productos, { busqueda, categoria });
           carritoRef.current.aplicarPreciosDeLista(guardado.productos);
           setCatalogoServidor(datos);
           setHayMas(false);
@@ -421,6 +473,7 @@ export function VenderPos({
           ...(listaPrecioId ? { lista_precio_id: listaPrecioId } : {}),
           ...(busqueda ? { busqueda } : {}),
           ...(categoria ? { categoria_id: categoria } : {}),
+          solo_favoritos: favoritos,
           limit: TAMANO_LOTE,
           offset: reiniciar ? 0 : catalogoRef.current.length,
         });
@@ -453,7 +506,7 @@ export function VenderPos({
         }
       }
     },
-    [busqueda, categoria, listaPrecioId, terminal.id, ambito, estadoConexion],
+    [busqueda, categoria, favoritos, listaPrecioId, terminal.id, ambito, estadoConexion],
   );
 
   useEffect(() => {
@@ -468,8 +521,9 @@ export function VenderPos({
   }, [cargarCatalogo, catalogoLocal]);
 
   /**
-   * El filtro «Favoritos» es local (localStorage + `favorito_pos` global), así
-   * que se aplica sobre lo ya cargado; «Ver más» sigue trayendo el resto.
+   * Con el caché completo, «Favoritos» se filtra en memoria; sin ese caché la
+   * consulta paginada pide `solo_favoritos` al servidor y se combina con las
+   * estrellas marcadas en esta sesión. «Ver más» sigue trayendo el resto.
    */
   const claveLimite = `${busqueda}\u0000${categoria}\u0000${favoritos ? "1" : "0"}\u0000${listaPrecioId}`;
   const limiteVisible = limiteLocal.clave === claveLimite ? limiteLocal.valor : TAMANO_LOTE;
@@ -477,14 +531,31 @@ export function VenderPos({
   // Con el catálogo completo en memoria todo se resuelve aquí (0 ms); solo sin
   // caché local se pinta la página que trajo el servidor.
   const catalogo = useMemo(() => {
-    if (catalogoLocal === null) return catalogoServidor;
+    if (catalogoLocal === null) return ordenarCatalogoAlfabeticamente(catalogoServidor);
     return filtrarCatalogoLocal(aplicarDescuentoStockLocal(catalogoLocal, operaciones), { busqueda, categoria });
   }, [catalogoLocal, operaciones, catalogoServidor, busqueda, categoria]);
 
-  const catalogoFavorito = useMemo(
-    () => (favoritos ? filtrarFavoritosPOS(catalogo, favoritosLocales) : catalogo),
-    [catalogo, favoritos, favoritosLocales],
-  );
+  const catalogoFavorito = useMemo(() => {
+    if (!favoritos) return catalogo;
+    void versionSnapshotsFavoritos;
+
+    let fuente = catalogo;
+    if (catalogoLocal === null) {
+      const porId = new Map(catalogo.map((producto) => [producto.producto_id, producto]));
+      const snapshotsFiltrados = filtrarCatalogoLocal([...favoritosSesionRef.current.values()], {
+        busqueda,
+        categoria,
+      });
+      for (const producto of snapshotsFiltrados) {
+        if ((favoritosLocales[producto.producto_id] ?? producto.favorito_pos) && !porId.has(producto.producto_id)) {
+          porId.set(producto.producto_id, producto);
+        }
+      }
+      fuente = [...porId.values()];
+    }
+
+    return ordenarCatalogoAlfabeticamente(filtrarFavoritosPOS(fuente, favoritosLocales));
+  }, [busqueda, catalogo, catalogoLocal, categoria, favoritos, favoritosLocales, versionSnapshotsFavoritos]);
 
   const catalogoVisible = useMemo(
     () => (catalogoLocal ? catalogoFavorito.slice(0, limiteVisible) : catalogoFavorito),
@@ -549,7 +620,19 @@ export function VenderPos({
   /** La estrella marca/desmarca sin agregar al carrito (el clic no burbujea). */
   function alternarFavoritoProducto(producto: ProductoPOS) {
     const estabaMarcado = esFavorito(producto);
+    const nuevoValor = !estabaMarcado;
     alternarFavorito(producto);
+    actualizarFavoritoEnCatalogos(producto.producto_id, nuevoValor);
+
+    if (nuevoValor) favoritosSesionRef.current.set(producto.producto_id, { ...producto, favorito_pos: true });
+    else favoritosSesionRef.current.delete(producto.producto_id);
+    guardarSnapshotsFavoritos(claveCatalogo, favoritosSesionRef.current);
+    setVersionSnapshotsFavoritos((actual) => actual + 1);
+
+    if (navigator.onLine && estadoConexion !== "offline") {
+      void guardarFavoritoProductoPOS(producto.producto_id, nuevoValor).catch(() => undefined);
+    }
+
     setAnuncio(estabaMarcado ? `${producto.nombre} quitado de favoritos.` : `${producto.nombre} agregado a favoritos.`);
   }
 

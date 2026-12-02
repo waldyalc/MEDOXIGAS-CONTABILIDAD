@@ -637,32 +637,72 @@ async function getTurnoDeFactura(facturaId: string): Promise<TurnoDetallePOS | n
   };
 }
 
-/** Pagos activos de una factura con su cuenta y método del POS. */
+interface FilaAplicacionPagoRecibido {
+  pago_id: string;
+  monto: number;
+  pagos_recibidos: FilaPagoRecibido | null;
+}
+
+/** Pagos activos de una factura (directos y multifactura vía aplicaciones), con su cuenta y método del POS. */
 export async function getPagosPOS(facturaId: string, terminal: TerminalPOS | null): Promise<PagoDetallePOS[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("pagos_recibidos")
-    .select("id, numero, fecha, metodo, monto, cuenta_id, estado, cuentas(nombre)")
-    .eq("factura_id", facturaId)
-    .eq("estado", "activo")
-    .order("numero")
-    .returns<FilaPagoRecibido[]>();
+  const [directos, aplicaciones] = await Promise.all([
+    supabase
+      .from("pagos_recibidos")
+      .select("id, numero, fecha, metodo, monto, cuenta_id, estado, cuentas(nombre)")
+      .eq("factura_id", facturaId)
+      .eq("estado", "activo")
+      .order("numero")
+      .returns<FilaPagoRecibido[]>(),
+    supabase
+      .from("pago_recibido_aplicaciones")
+      .select("pago_id, monto, pagos_recibidos(id, numero, fecha, metodo, monto, cuenta_id, estado, cuentas(nombre))")
+      .eq("factura_id", facturaId)
+      .returns<FilaAplicacionPagoRecibido[]>(),
+  ]);
 
-  if (error) throw new Error(error.message);
+  if (directos.error) throw new Error(directos.error.message);
+  if (aplicaciones.error) throw new Error(aplicaciones.error.message);
 
-  return data.map((pago) => ({
-    id: pago.id,
-    numero: pago.numero,
-    fecha: pago.fecha,
-    metodo: pago.metodo,
-    metodo_pos: metodoPos(pago.metodo, pago.cuenta_id, terminal),
-    cuenta_id: pago.cuenta_id,
-    cuenta_nombre: pago.cuentas?.nombre ?? null,
-    monto: decimalDeNumero(pago.monto),
-    monto_recibido: "0.00",
-    cambio: "0.00",
-    estado: pago.estado,
-  }));
+  // En recibos multifactura, `pago_recibido_aplicaciones.monto` tiene el importe exacto aplicado a esta factura.
+  const porPago = new Map<string, PagoDetallePOS>();
+
+  for (const aplicacion of aplicaciones.data ?? []) {
+    const pago = aplicacion.pagos_recibidos;
+    if (pago?.estado !== "activo") continue;
+    porPago.set(pago.id, {
+      id: pago.id,
+      numero: pago.numero,
+      fecha: pago.fecha,
+      metodo: pago.metodo,
+      metodo_pos: metodoPos(pago.metodo, pago.cuenta_id, terminal),
+      cuenta_id: pago.cuenta_id,
+      cuenta_nombre: pago.cuentas?.nombre ?? null,
+      monto: decimalDeNumero(aplicacion.monto),
+      monto_recibido: "0.00",
+      cambio: "0.00",
+      estado: pago.estado,
+    });
+  }
+
+  for (const pago of directos.data ?? []) {
+    if (porPago.has(pago.id)) continue;
+    porPago.set(pago.id, {
+      id: pago.id,
+      numero: pago.numero,
+      fecha: pago.fecha,
+      metodo: pago.metodo,
+      metodo_pos: metodoPos(pago.metodo, pago.cuenta_id, terminal),
+      cuenta_id: pago.cuenta_id,
+      cuenta_nombre: pago.cuentas?.nombre ?? null,
+      monto: decimalDeNumero(pago.monto),
+      monto_recibido: "0.00",
+      cambio: "0.00",
+      estado: pago.estado,
+    });
+  }
+
+  return [...porPago.values()].sort((a, b) => a.numero - b.numero);
 }
 
 /** Cajero que creó la factura (nombre del perfil, nunca el UUID). */

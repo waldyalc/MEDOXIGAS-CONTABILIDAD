@@ -87,6 +87,7 @@ function payloadTerminalCreacion(datos: TerminalEntrada) {
       ? { cuenta_tarjeta_credito_id: datos.cuenta_tarjeta_credito_id }
       : {}),
     ...(datos.cuenta_transferencia_id !== undefined ? { cuenta_transferencia_id: datos.cuenta_transferencia_id } : {}),
+    ...(datos.cuenta_cierre_id !== undefined ? { cuenta_cierre_id: datos.cuenta_cierre_id } : {}),
     ...(datos.lista_precio_defecto_id !== undefined ? { lista_precio_defecto_id: datos.lista_precio_defecto_id } : {}),
     ...(datos.centro_costo_id !== undefined ? { centro_costo_id: datos.centro_costo_id } : {}),
     ...(datos.plantilla_ticket !== undefined ? { plantilla_ticket: payloadPlantilla(datos.plantilla_ticket) } : {}),
@@ -105,6 +106,7 @@ function payloadTerminalEdicion(datos: TerminalEdicionEntrada) {
       ? { cuenta_tarjeta_credito_id: datos.cuenta_tarjeta_credito_id }
       : {}),
     ...(datos.cuenta_transferencia_id !== undefined ? { cuenta_transferencia_id: datos.cuenta_transferencia_id } : {}),
+    ...(datos.cuenta_cierre_id !== undefined ? { cuenta_cierre_id: datos.cuenta_cierre_id } : {}),
     ...(datos.numeracion_defecto_id !== undefined ? { numeracion_defecto_id: datos.numeracion_defecto_id } : {}),
     ...(datos.lista_precio_defecto_id !== undefined ? { lista_precio_defecto_id: datos.lista_precio_defecto_id } : {}),
     ...(datos.contacto_defecto_id !== undefined ? { contacto_defecto_id: datos.contacto_defecto_id } : {}),

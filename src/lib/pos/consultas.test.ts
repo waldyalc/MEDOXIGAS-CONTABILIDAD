@@ -49,6 +49,13 @@ function cadenaPagos(respuesta: RespuestaMock) {
   return builder;
 }
 
+/** Variante para las consultas que terminan en `.in()` sin `.returns()`. */
+function cadenaAplicaciones(respuesta: RespuestaMock) {
+  const builder = cadena(respuesta);
+  builder.in = vi.fn().mockResolvedValue(respuesta);
+  return builder;
+}
+
 const filaTerminal = {
   id: ID_TERMINAL,
   nombre: "Caja 1",
@@ -89,14 +96,17 @@ beforeEach(() => {
 });
 
 describe("getTerminales", () => {
-  test("lee todas las terminales y normaliza la plantilla", async () => {
-    const from = vi.fn(() => cadena({ data: [filaTerminal], error: null }));
+  test("lee todas las terminales incluyendo cuenta_cierre_id y normaliza la plantilla", async () => {
+    const consulta = cadena({ data: [{ ...filaTerminal, cuenta_cierre_id: ID_CUENTA }], error: null });
+    const from = vi.fn(() => consulta);
     mocks.createClient.mockResolvedValue({ from });
 
     const terminales = await getTerminales();
 
+    expect(consulta.select).toHaveBeenCalledWith(expect.stringContaining("cuenta_cierre_id"));
     expect(terminales).toHaveLength(1);
     expect(terminales[0]?.nombre).toBe("Caja 1");
+    expect(terminales[0]?.cuenta_cierre_id).toBe(ID_CUENTA);
     expect(terminales[0]?.plantilla_ticket.ancho_mm).toBe(80);
   });
 });
@@ -203,10 +213,16 @@ describe("getHistorialPOS", () => {
       count: 1,
     });
     const pagos = cadenaPagos({
-      data: [{ factura_id: ID_FACTURA, metodo: "efectivo", estado: "activo" }],
+      data: [
+        { id: "10000000-0000-4000-8000-000000000001", factura_id: ID_FACTURA, metodo: "efectivo", estado: "activo" },
+      ],
       error: null,
     });
-    const from = vi.fn().mockReturnValueOnce(facturas).mockReturnValueOnce(pagos);
+    const aplicaciones = cadenaAplicaciones({
+      data: [],
+      error: null,
+    });
+    const from = vi.fn().mockReturnValueOnce(facturas).mockReturnValueOnce(pagos).mockReturnValueOnce(aplicaciones);
     mocks.createClient.mockResolvedValue({ from });
 
     const pagina = await getHistorialPOS({ pagina: 1, tamano: 25 });
@@ -215,6 +231,91 @@ describe("getHistorialPOS", () => {
     expect(pagina.filas[0]?.cliente_nombre).toBe("Consumidor Final");
     expect(pagina.filas[0]?.metodos).toEqual(["efectivo"]);
     expect(pagina.filas[0]?.saldo).toBe("0.00");
+    expect(facturas.eq).not.toHaveBeenCalledWith("origen", "pos");
+    expect(facturas.select).toHaveBeenCalledWith(expect.not.stringContaining("pos_turnos!inner"), { count: "exact" });
+  });
+
+  test("incluye métodos de recibos multifactura vía pago_recibido_aplicaciones sin duplicar", async () => {
+    const ID_FACTURA_2 = "55555555-5555-4555-8555-555555555556";
+    const ID_PAGO = "10000000-0000-4000-8000-000000000099";
+    const facturas = cadena({
+      data: [
+        {
+          id: ID_FACTURA,
+          numero: 15,
+          ncf: "B0200000015",
+          tipo_comprobante: "02",
+          fecha: "2026-11-20",
+          creado_en: null,
+          contacto_id: ID_CONTACTO,
+          turno_id: null,
+          estado: "pagada",
+          total: 200,
+          pagado: 200,
+          retenido: 0,
+          credito: 0,
+          contactos: { nombre: "Cliente A" },
+          pos_turnos: null,
+        },
+        {
+          id: ID_FACTURA_2,
+          numero: 16,
+          ncf: "B0200000016",
+          tipo_comprobante: "02",
+          fecha: "2026-11-20",
+          creado_en: null,
+          contacto_id: ID_CONTACTO,
+          turno_id: null,
+          estado: "pagada",
+          total: 300,
+          pagado: 300,
+          retenido: 0,
+          credito: 0,
+          contactos: { nombre: "Cliente A" },
+          pos_turnos: null,
+        },
+      ],
+      error: null,
+      count: 2,
+    });
+    const pagos = cadenaPagos({
+      data: [{ id: ID_PAGO, factura_id: ID_FACTURA, metodo: "transferencia", estado: "activo" }],
+      error: null,
+    });
+    const aplicaciones = cadenaAplicaciones({
+      data: [
+        {
+          factura_id: ID_FACTURA,
+          pago_id: ID_PAGO,
+          pagos_recibidos: { id: ID_PAGO, metodo: "transferencia", estado: "activo" },
+        },
+        {
+          factura_id: ID_FACTURA_2,
+          pago_id: ID_PAGO,
+          pagos_recibidos: { id: ID_PAGO, metodo: "transferencia", estado: "activo" },
+        },
+      ],
+      error: null,
+    });
+    const from = vi.fn().mockReturnValueOnce(facturas).mockReturnValueOnce(pagos).mockReturnValueOnce(aplicaciones);
+    mocks.createClient.mockResolvedValue({ from });
+
+    const pagina = await getHistorialPOS({ pagina: 1, tamano: 25 });
+
+    expect(pagina.filas[0]?.metodos).toEqual(["transferencia"]);
+    expect(pagina.filas[1]?.metodos).toEqual(["transferencia"]);
+  });
+
+  test("con terminal filtra por el turno embebido sin volver a excluir contabilidad globalmente", async () => {
+    const facturas = cadena({ data: [], error: null, count: 0 });
+    const from = vi.fn().mockReturnValueOnce(facturas);
+    mocks.createClient.mockResolvedValue({ from });
+
+    await getHistorialPOS({ terminal_id: ID_TERMINAL, pagina: 1, tamano: 25 });
+
+    expect(facturas.select).toHaveBeenCalledWith(expect.stringContaining("pos_turnos!inner"), { count: "exact" });
+    expect(facturas.eq).toHaveBeenCalledWith("pos_turnos.terminal_id", ID_TERMINAL);
+    expect(facturas.eq).not.toHaveBeenCalledWith("origen", "pos");
   });
 });
 
@@ -352,6 +453,22 @@ describe("getProductosPOS", () => {
           disponible: 3,
           unidades: [],
         },
+        {
+          producto_id: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+          nombre: "Abrazadera",
+          referencia: null,
+          marca: null,
+          tipo: "producto",
+          categoria_id: null,
+          favorito_pos: false,
+          imagen_path: null,
+          unidad_medida: "Unidad",
+          precio: 25,
+          itbis_tasa: 18,
+          stock: 10,
+          disponible: 10,
+          unidades: [],
+        },
       ],
       error: null,
     });
@@ -367,7 +484,8 @@ describe("getProductosPOS", () => {
       p_lista_precio_id: LISTA,
       p_busqueda: "alambre",
     });
-    expect(productos[0]?.precio).toBe("100");
+    expect(productos.map((producto) => producto.nombre)).toEqual(["Abrazadera", "Alambre"]);
+    expect(productos[1]?.precio).toBe("100");
   });
 
   test("un filtro inválido no llega a la base", async () => {

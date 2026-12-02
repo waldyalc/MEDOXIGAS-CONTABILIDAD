@@ -16,7 +16,10 @@ export function useFavoritosPOS() {
   const [hidratado, setHidratado] = useState(false);
 
   useEffect(() => {
-    setFavoritos(leerFavoritosPOS(window.localStorage));
+    const guardados = leerFavoritosPOS(window.localStorage);
+    // Si el cajero pulsó una estrella antes de terminar esta lectura, esa marca
+    // de la sesión manda sobre el JSON anterior en vez de perderse.
+    setFavoritos((actuales) => ({ ...guardados, ...actuales }));
     setHidratado(true);
   }, []);
 

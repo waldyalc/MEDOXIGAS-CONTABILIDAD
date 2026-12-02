@@ -55,6 +55,16 @@ export function TerminalesPosCliente({
       ),
     },
     {
+      clave: "cierre",
+      encabezado: "Cierre de turno",
+      className: "hidden lg:table-cell",
+      celda: (terminal) => (
+        <span className="text-muted-foreground">
+          {terminal.cuenta_cierre_id ? nombreDeCuenta(catalogos, terminal.cuenta_cierre_id) : "Se queda en caja"}
+        </span>
+      ),
+    },
+    {
       clave: "estado",
       encabezado: "Estado",
       celda: (terminal) => (

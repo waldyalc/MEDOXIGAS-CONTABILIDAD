@@ -180,6 +180,15 @@ export function DialogoCerrarTurno({
             </Alert>
           ) : null}
 
+          {vista.terminal.cuenta_cierre_nombre ? (
+            <Alert>
+              <AlertDescription>
+                Al guardar, el efectivo contado (si es mayor a cero) se transferirá automáticamente a{" "}
+                <strong>{vista.terminal.cuenta_cierre_nombre}</strong> mediante un asiento contable.
+              </AlertDescription>
+            </Alert>
+          ) : null}
+
           <div className="flex flex-col gap-1">
             <Label htmlFor="efectivo-real">Dinero en efectivo del cierre</Label>
             <InputGroup className="h-10">

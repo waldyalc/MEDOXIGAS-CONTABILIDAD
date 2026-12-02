@@ -6,6 +6,7 @@ import {
   mapearCotizacionPOS,
   mapearDevolucionPOS,
   mapearHistorialPOS,
+  mapearResumenTurnoVista,
   mapearTerminal,
   mapearTurno,
   mapearVentaPOS,
@@ -58,6 +59,7 @@ describe("mapearTerminal", () => {
       cuenta_tarjeta_debito_id: null,
       cuenta_tarjeta_credito_id: null,
       cuenta_transferencia_id: null,
+      cuenta_cierre_id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
       numeracion_defecto_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
       lista_precio_defecto_id: null,
       contacto_defecto_id: ID_CONTACTO,
@@ -71,6 +73,7 @@ describe("mapearTerminal", () => {
     expect(terminal.plantilla_ticket.ancho_mm).toBe(57);
     expect(terminal.plantilla_ticket.estilo).toBe("clasico");
     expect(terminal.cuenta_tarjeta_debito_id).toBeNull();
+    expect(terminal.cuenta_cierre_id).toBe("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
   });
 });
 
@@ -98,6 +101,7 @@ describe("mapearTurno", () => {
     expect(turno.diferencia).toBe("-6.5");
     expect(turno.estado).toBe("cerrado");
     expect(turno.observaciones).toBe("Cierre del día");
+    expect(turno.asiento_traslado_id).toBeNull();
   });
 });
 
@@ -205,5 +209,43 @@ describe("mapeo de las RPC", () => {
     expect(turnoCerrado.turno.diferencia).toBe("-6");
     expect(turnoCerrado.resumen.efectivo.congelado).toBe(true);
     expect(turnoCerrado.asiento_diferencia?.total).toBe("6");
+  });
+
+  test("el cierre y el resumen exponen la cuenta destino y el asiento de traslado", () => {
+    const base = cierreJson();
+    const asientoTraslado = {
+      id: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+      numero: 35,
+      fecha: "2026-11-20",
+      descripcion: "Traslado de cierre del turno 4 (Caja 1)",
+      total: 300,
+    };
+    const payload = {
+      ...base,
+      turno: { ...base.turno, asiento_traslado_id: asientoTraslado.id },
+      terminal: {
+        ...base.terminal,
+        cuenta_cierre_id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+        cuenta_cierre_nombre: "Fondo de tesorería",
+      },
+      asiento_traslado: asientoTraslado,
+    };
+
+    const cierreParseado = esquemasRpcPOS.cierre.safeParse(payload);
+    expect(cierreParseado.success).toBe(true);
+    if (!cierreParseado.success) return;
+
+    const cierre = mapearCierreTurno(cierreParseado.data);
+    expect(cierre.turno.asiento_traslado_id).toBe(asientoTraslado.id);
+    expect(cierre.terminal.cuenta_cierre_nombre).toBe("Fondo de tesorería");
+    expect(cierre.asiento_traslado?.numero).toBe(35);
+
+    const resumenParseado = esquemasRpcPOS.resumen.safeParse(payload);
+    expect(resumenParseado.success).toBe(true);
+    if (!resumenParseado.success) return;
+
+    const resumen = mapearResumenTurnoVista(resumenParseado.data);
+    expect(resumen.asiento_traslado?.id).toBe(asientoTraslado.id);
+    expect(resumen.terminal.cuenta_cierre_nombre).toBe("Fondo de tesorería");
   });
 });

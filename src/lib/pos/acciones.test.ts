@@ -40,6 +40,7 @@ const ALMACEN = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const NUMERACION = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const PRODUCTO = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const CUENTA_GASTO = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+const CUENTA_CIERRE = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 
 function conRpc(resultado: { data?: unknown; error?: unknown }) {
   const rpc = vi.fn().mockResolvedValue(resultado);
@@ -61,6 +62,7 @@ describe("crearTerminal", () => {
         nombre: "  Caja 1 ",
         almacen_id: ALMACEN,
         cuenta_efectivo_id: ID_CUENTA,
+        cuenta_cierre_id: CUENTA_CIERRE,
         numeracion_defecto_id: NUMERACION,
         contacto_defecto_id: ID_CONTACTO,
         plantilla_ticket: { ancho_mm: 57 },
@@ -72,6 +74,7 @@ describe("crearTerminal", () => {
         nombre: "Caja 1",
         almacen_id: ALMACEN,
         cuenta_efectivo_id: ID_CUENTA,
+        cuenta_cierre_id: CUENTA_CIERRE,
         numeracion_defecto_id: NUMERACION,
         contacto_defecto_id: ID_CONTACTO,
         activa: true,
@@ -124,12 +127,12 @@ describe("actualizarTerminal", () => {
     const rpc = conRpc({ error: null });
 
     await expect(
-      actualizarTerminal(ID_TERMINAL, { nombre: " Caja 2 ", cuenta_tarjeta_debito_id: null }),
+      actualizarTerminal(ID_TERMINAL, { nombre: " Caja 2 ", cuenta_tarjeta_debito_id: null, cuenta_cierre_id: null }),
     ).resolves.toEqual({ ok: true, data: { id: ID_TERMINAL } });
 
     expect(rpc).toHaveBeenCalledWith("pos_actualizar_terminal", {
       p_id: ID_TERMINAL,
-      p: { nombre: "Caja 2", cuenta_tarjeta_debito_id: null },
+      p: { nombre: "Caja 2", cuenta_tarjeta_debito_id: null, cuenta_cierre_id: null },
     });
   });
 

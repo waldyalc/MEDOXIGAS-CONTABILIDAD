@@ -89,7 +89,7 @@ function FilaServidor({
         </span>
         <span className="flex w-full items-center justify-between gap-2">
           <span className="text-muted-foreground truncate text-xs">
-            {`${formatoDia(fila.fecha)} · ${fila.cliente_nombre}`}
+            {`${formatoDia(fila.fecha)} · ${fila.cliente_nombre}${fila.turno_id ? "" : " · Contabilidad"}`}
           </span>
           <PillEstado tono={tonoEstado(fila.estado)}>{etiquetaEstado(fila.estado)}</PillEstado>
         </span>
