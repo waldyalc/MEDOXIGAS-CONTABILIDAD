@@ -4807,6 +4807,7 @@ export type Database = {
         Row: {
           abierto_en: string
           abierto_por: string
+          asiento_apertura_id: string | null
           asiento_diferencia_id: string | null
           asiento_traslado_id: string | null
           base_inicial: number
@@ -4825,6 +4826,7 @@ export type Database = {
         Insert: {
           abierto_en?: string
           abierto_por?: string
+          asiento_apertura_id?: string | null
           asiento_diferencia_id?: string | null
           asiento_traslado_id?: string | null
           base_inicial?: number
@@ -4842,6 +4844,7 @@ export type Database = {
         Update: {
           abierto_en?: string
           abierto_por?: string
+          asiento_apertura_id?: string | null
           asiento_diferencia_id?: string | null
           asiento_traslado_id?: string | null
           base_inicial?: number
@@ -4857,6 +4860,13 @@ export type Database = {
           terminal_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "pos_turnos_asiento_apertura_id_fkey"
+            columns: ["asiento_apertura_id"]
+            isOneToOne: false
+            referencedRelation: "asientos"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "pos_turnos_asiento_diferencia_id_fkey"
             columns: ["asiento_diferencia_id"]
