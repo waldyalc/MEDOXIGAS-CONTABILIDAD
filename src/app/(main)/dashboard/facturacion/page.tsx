@@ -12,6 +12,7 @@ import { EncabezadoPagina } from "@/components/pagina/encabezado-pagina";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getRol } from "@/lib/auth/rol";
+import { estaEmisionEcfHabilitada } from "@/lib/ecf/estado-modulo";
 import type { OpcionesFacturasLista } from "@/lib/facturacion/consultas";
 import { getFacturasLista, getResumenEmisionFacturas } from "@/lib/facturacion/consultas";
 import { normalizarFiltroEmision } from "@/lib/facturacion/emision-ecf";
@@ -87,6 +88,7 @@ async function TablaFacturas({
 export default async function Page({ searchParams }: { searchParams: Promise<ParametrosLista> }) {
   const params = await searchParams;
   const opciones = { ...leerOpcionesLista(params), emision: normalizarFiltroEmision(leerTexto(params, "emision")) };
+  const emisionEcfHabilitada = estaEmisionEcfHabilitada();
 
   return (
     <ContenedorLista>
@@ -101,16 +103,18 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
         }
       />
 
-      <Suspense
-        fallback={
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <Skeleton className="h-[68px] w-full rounded-2xl sm:w-[250px]" />
-            <Skeleton className="h-[68px] w-full rounded-2xl sm:w-[250px]" />
-          </div>
-        }
-      >
-        <TarjetasEmisionContadas params={params} activa={opciones.emision} />
-      </Suspense>
+      {emisionEcfHabilitada ? (
+        <Suspense
+          fallback={
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <Skeleton className="h-[68px] w-full rounded-2xl sm:w-[250px]" />
+              <Skeleton className="h-[68px] w-full rounded-2xl sm:w-[250px]" />
+            </div>
+          }
+        >
+          <TarjetasEmisionContadas params={params} activa={opciones.emision} />
+        </Suspense>
+      ) : null}
 
       <TarjetaLista data-lista="facturas">
         <BarraLista>
