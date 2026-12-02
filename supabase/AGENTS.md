@@ -1,8 +1,12 @@
 # Supabase — reglas para agentes
 
-Proyecto Supabase **MEDOXIGAS-CONTABILIDAD** (`ljfdhrnvlsfaweuvnqxz`, ca-central-1; nombre heredado de la base de datos del repo `OXYMAT-FERRETERIA-ERP`). Es la
-**única base de datos**. Lo que escribas en local apunta al mismo proyecto si
-usas las claves de `.env.local`.
+El repo usa **dos proyectos Supabase separados** y jamás se mezclan:
+
+- **Pruebas / desarrollo:** **`OXYMAT-PRUEBAS`** (`xjwxnuwrjwymufvijbeg`, `us-east-1`, organización `Nexo Contable` autorizada por Waldy el 02-12-2026). Lo usan `develop`, el preview del VPS (`https://medoxigas-agentes.tail25e53a.ts.net`), el desarrollo local y los worktrees. Credenciales CLI: `/root/.supabase-pruebas.env` (`chmod 600`, fuera de Git). Aquí van todas las pruebas manuales, facturas de prueba, POS, capturas y migraciones en desarrollo.
+- **Producción:** **`MEDOXIGAS-CONTABILIDAD`** (`ljfdhrnvlsfaweuvnqxz`, `ca-central-1`; nombre heredado de la base de datos del repo `OXYMAT-FERRETERIA-ERP`). Es exclusivo de `main` y de Vercel (`https://ferreteria.medoxigas.com`). Credenciales CLI: `/root/.supabase.env` (`chmod 600`, fuera de Git). **No se toca durante desarrollo**; solo recibe cambios y migraciones cuando se delega/aprueba el pase a `main` tras auditoría pre-`main` + OK explícito de Waldy.
+
+Aunque `OXYMAT-PRUEBAS` vive en la organización `Nexo Contable`, el proyecto **`Nexo Contable` (`qadkuyyysjwtbxbzgimn`) jamás se toca** y `/root/NEXO-CONTABLE/.env.local` sigue prohibido para OXYMAT. Para refrescar `OXYMAT-PRUEBAS` desde producción existe `scripts/clonar-prod-a-pruebas.mjs` (producción se lee en modo solo lectura).
+
 Flujo contable en corto: `docs/motor-contable.md`. Contrato completo:
 `docs/contrato-db.md`.
 
@@ -103,26 +107,31 @@ Reportes y lecturas (`stable`, `security invoker`, respetan RLS):
 `pos_buscar_por_codigo_barra`, `pos_catalogo_productos`,
 `reporte_stock_bajo`, `_precio_lista`, `_disponibilidad_combo`.
 
-## Comandos (solo local, NUNCA contra producción)
+## Comandos (solo local, NUNCA contra producción ni contra el remoto de pruebas)
 
 ```bash
 supabase start        # levanta la pila local (Docker)
 supabase db reset     # opcional: reaplica migraciones desde cero
 supabase test db      # pgTAP: supabase/tests/*_test.sql (hace rollback solo)
 pnpm db:types         # regenera src/lib/supabase/types.ts tras cada migración
+node scripts/clonar-prod-a-pruebas.mjs --confirm  # re-clona producción → OXYMAT-PRUEBAS
 ```
 
 ## Migraciones
 
 - Viven en `supabase/migrations/`. La migración del motor y las posteriores ya
-  están aplicadas en el proyecto de Supabase. **No editar ninguna aplicada**:
-  cualquier cambio va en una **migración nueva**, aditiva y reintentable.
+  están aplicadas en producción. **No editar ninguna aplicada**: cualquier
+  cambio va en una **migración nueva**, aditiva y reintentable.
+- Las migraciones se prueban primero en pgTAP local (`scripts/pgtap-local.sh` o
+  `supabase test db`) y en **`OXYMAT-PRUEBAS` (`xjwxnuwrjwymufvijbeg`)** durante
+  el desarrollo. Solo se aplican en producción (`ljfdhrnvlsfaweuvnqxz`) al
+  delegar/aprobar el pase a `main` con auditoría pre-`main` + OK de Waldy.
 - Nombre: `YYYYMMDDHHMMSS_descripcion_en_snake_case.sql`, con timestamp UTC
   real, estrictamente mayor que el último archivo existente. Sin horas
   inválidas ni fechas futuras inventadas.
 - Nada que borre o cambie datos sin OK de Waldy.
 - Probar en local (`supabase start` + `supabase db reset`) o en `BEGIN/ROLLBACK`
-  antes de aplicar.
+  antes de aplicar en `OXYMAT-PRUEBAS`; nunca probar directamente en producción.
 - Regenerar tipos con `pnpm db:types` y commitear `src/lib/supabase/types.ts`;
   el job `db` de CI falla si el esquema del repo no coincide con las
   migraciones.

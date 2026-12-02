@@ -12,14 +12,17 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 Sistema **ERP completo** (inventario, compras, ventas, POS, nómina RD y contabilidad) propio de **OXYMAT, SRL** y **MEDOXIGAS ALC, SRL**, República Dominicana. Dueño: Waldy Alcántara.
 
-- **Historia y rumbo del proyecto (leer siempre):** este repositorio **antes se llamaba `MEDOXIGAS-CONTABILIDAD`**. El 01-12-2026 Waldy decidió renombrarlo a **`OXYMAT-FERRETERIA-ERP`** porque dejó de ser solo contabilidad y tomó rumbo de **ERP completo** (conservando todo el código, migraciones e historial; el respaldo privado íntegro quedó en `waldyalc/MEDOXIGAS-CONTABILIDAD-BACKUP`). Algunos identificadores heredados siguen con el nombre viejo a propósito para no romper producción: el proyecto Supabase (`ljfdhrnvlsfaweuvnqxz`), el servicio `medoxigas-preview.service` y el alias `medoxigas-contabilidad.vercel.app` (dominio principal `https://ferreteria.medoxigas.com`). **No los renombres sin orden explícita de Waldy.**
+- **Historia y rumbo del proyecto (leer siempre):** este repositorio **antes se llamaba `MEDOXIGAS-CONTABILIDAD`**. El 01-12-2026 Waldy decidió renombrarlo a **`OXYMAT-FERRETERIA-ERP`** porque dejó de ser solo contabilidad y tomó rumbo de **ERP completo** (conservando todo el código, migraciones e historial; el respaldo privado íntegro quedó en `waldyalc/MEDOXIGAS-CONTABILIDAD-BACKUP`). Algunos identificadores heredados siguen con el nombre viejo a propósito para no romper producción: el proyecto Supabase de producción (`ljfdhrnvlsfaweuvnqxz`), el servicio `medoxigas-preview.service` y el alias `medoxigas-contabilidad.vercel.app` (dominio principal `https://ferreteria.medoxigas.com`). **No los renombres sin orden explícita de Waldy.**
 - **Diseño (ley):** **copia exacta de Alegra** (`docs/alegra/ALEGRA.md`, `docs/DESIGN.md`, `docs/plantilla-diseno.md`) en estructura, ritmo y comportamiento — pero **sin copiar el verde teal ni la marca de Alegra**: todo acento sale del color global de marca (`--brand-primary: #ee6c22` en `src/lib/marca.ts` / `globals.css`; `--pos-*` derivados en POS; iconos Tabler; logo siempre OXYMAT desde `empresa.logo_url` con fallback `/marca/logo-oxymat.png`, nunca «Medoxigas» en la UI). Exports crudos SingleFile viven **fuera del repo** en `/root/alegra-refs/` (nunca se commitean).
 - **Stack:** Next.js 16, React 19, Supabase (`@supabase/ssr`), shadcn/ui + Base UI + Tailwind 4, Biome, Vitest, Playwright, pnpm, Vercel.
-- **Base de datos:** Supabase `ljfdhrnvlsfaweuvnqxz` (`ca-central-1`, **producción**, nombre heredado `MEDOXIGAS-CONTABILIDAD`, proyecto de **OXYMAT Ferretería ERP**). Roles en `perfiles`: `admin`, `contador`, `lector`. Fiscal RD: DGII (e-CF / NCF, 606, 607, 608).
+- **Bases de datos Supabase (modelo obligatorio de dos entornos):** existen **dos proyectos separados** y no se mezclan. Roles en `perfiles`: `admin`, `contador`, `lector`. Fiscal RD: DGII (e-CF / NCF, 606, 607, 608).
+  - **Pruebas / desarrollo (`develop`, preview VPS, local y worktrees):** proyecto **`OXYMAT-PRUEBAS`** (`xjwxnuwrjwymufvijbeg`, `us-east-1`, organización `Nexo Contable` — autorizado explícitamente por Waldy el 02-12-2026). Credenciales CLI: `/root/.supabase-pruebas.env` (`chmod 600`, fuera de Git). La app del preview está conectada con `NEXT_PUBLIC_ENTORNO=pruebas` para mostrar la franja visual.
+  - **Producción (`main`, Vercel `https://ferreteria.medoxigas.com`):** proyecto **`MEDOXIGAS-CONTABILIDAD`** (`ljfdhrnvlsfaweuvnqxz`, `ca-central-1`, nombre heredado del proyecto de producción de OXYMAT Ferretería ERP). Credenciales CLI: `/root/.supabase.env` (`chmod 600`, fuera de Git).
+  - **Regla obligatoria de Waldy:** TODOS los cambios, pruebas manuales, facturas de prueba, POS, capturas y migraciones en desarrollo (`develop`) se ejecutan contra **`OXYMAT-PRUEBAS` (`xjwxnuwrjwymufvijbeg`)**. Producción (`ljfdhrnvlsfaweuvnqxz`) **NO se toca durante desarrollo**: solo recibe cambios y migraciones cuando se delega/aprueba el pase a **`main`** (tras auditoría pre-`main` con Gemini 4 Neon High + OK explícito de Waldy).
   - **Acceso Supabase CLI en el VPS (OBLIGATORIO — aplica a Orquestador y a todos los Subagentes/Ejecutores):**
-    - El VPS **ya tiene acceso a Supabase CLI** mediante `/root/.supabase.env` (`set -a && . /root/.supabase.env && set +a`), que corresponde **exclusivamente a este proyecto de OXYMAT (`ljfdhrnvlsfaweuvnqxz`)**.
-    - **PROHIBIDO** pedirle un token de Supabase a Waldy ni abrirle tarjetas/pestañas de secreto (`request_secret`) para Supabase: ningún agente (ni Orquestador ni Ejecutor) debe volver a preguntar por el token cuando el VPS ya tiene `/root/.supabase.env`. Si alguna vez devuelve `401`, solo indícalo en texto plano para que Waldy actualice `/root/.supabase.env` en el servidor. Jamás imprimas su valor.
-    - **No confundir con Nexo Contable:** en el VPS existe otro token en `/root/NEXO-CONTABLE/.env.local` que pertenece a **otra cuenta de Supabase (`NEXO-CONTABLE`)** y **NO se debe usar jamás** en `OXYMAT-FERRETERIA-ERP` salvo orden explícita de Waldy.
+    - El VPS **ya tiene acceso a Supabase CLI** mediante `/root/.supabase-pruebas.env` para pruebas y `/root/.supabase.env` para producción (`set -a && . <archivo> && set +a` según el entorno autorizado).
+    - **PROHIBIDO** pedirle un token de Supabase a Waldy ni abrirle tarjetas/pestañas de secreto (`request_secret`) para Supabase: ningún agente (ni Orquestador ni Ejecutor) debe volver a preguntar por tokens cuando ambos archivos ya viven en `/root/`. Si alguna vez devuelven `401`, solo indícalo en texto plano para que Waldy actualice el archivo correspondiente en el servidor. Jamás imprimas su valor.
+    - **Aislamiento de Nexo Contable:** aunque `OXYMAT-PRUEBAS` (`xjwxnuwrjwymufvijbeg`) vive en la organización `Nexo Contable` por autorización de Waldy, el proyecto **`Nexo Contable` (`qadkuyyysjwtbxbzgimn`) jamás se toca** y `/root/NEXO-CONTABLE/.env.local` sigue prohibido para OXYMAT salvo orden explícita de Waldy.
 - **Repo y ramas:** `waldyalc/OXYMAT-FERRETERIA-ERP` (respaldo histórico en `waldyalc/MEDOXIGAS-CONTABILIDAD-BACKUP`).
   - `main` → producción en Vercel (`https://ferreteria.medoxigas.com` / `https://medoxigas-contabilidad.vercel.app`). **Nada entra a `main` sin OK de Waldy + auditoría pre-`main`.**
   - `develop` → rama consolidada del **único preview oficial del VPS**: `https://medoxigas-agentes.tail25e53a.ts.net` (`medoxigas-preview.service`, puerto `3010`, carpeta `/root/OXYMAT-FERRETERIA-ERP`).
@@ -64,6 +67,7 @@ Si llegaste por un brief de `delegate_task`:
 | Build prod | `pnpm build` |
 | Tipos Supabase | `pnpm db:types` (tras cada migración) |
 | pgTAP local | `bash scripts/pgtap-local.sh` (Postgres local del VPS; **nunca** contra producción) |
+| Re-clonar producción → pruebas | `node scripts/clonar-prod-a-pruebas.mjs --confirm` (destructivo solo en `OXYMAT-PRUEBAS`; producción se lee en modo solo lectura) |
 | Capturas UI | `pnpm captura --ruta /pos --salida /root/referencias/capturas-terminadas/<fecha>-<tema> [--base http://localhost:3010]` |
 
 ## Skills y subagentes
@@ -120,6 +124,7 @@ Tienes `gemini-api` instalado en `/usr/local/bin/gemini-api` (autenticado por AP
 ## Preview único en el VPS (`develop`)
 
 - Enlace permanente único para Waldy: **https://medoxigas-agentes.tail25e53a.ts.net** (Tailscale, servicio `medoxigas-preview.service`, puerto `3010`, lectura con usuarios ZZTEST de `.env.pruebas`).
+- El preview, el desarrollo local y los worktrees apuntan a **`OXYMAT-PRUEBAS` (`xjwxnuwrjwymufvijbeg`)**, nunca a producción. Para refrescar ese entorno desde producción se usa `node scripts/clonar-prod-a-pruebas.mjs --confirm`, que lee producción en modo solo lectura y escribe únicamente en el proyecto de pruebas.
 - Flujo tras integrar una ola en `develop`: `pnpm build` → `systemctl restart medoxigas-preview` → verificar HTTP 200 → tomar capturas en `/root/referencias/capturas-terminadas/`.
 - Nunca levantes dev servers en el puerto `3010` ni mates `medoxigas-preview.service`. Puertos `3011+` son solo internos de worktrees y nunca se le pasan a Waldy.
 
@@ -133,9 +138,10 @@ Tienes `gemini-api` instalado en `/usr/local/bin/gemini-api` (autenticado por AP
 
 ## Never
 
-- `service_role` en cliente/scripts/prompts; apagar RLS; editar migraciones aplicadas; correr `supabase test` contra producción (`ljfdhrnvlsfaweuvnqxz`).
-- Commitear `.env*`, claves, tokens (`/root/.supabase.env`) o exports crudos de Alegra (`/root/alegra-refs/`).
-- Pedirle un token de Supabase a Waldy o abrir tarjetas `request_secret` para Supabase (el acceso CLI vive en `/root/.supabase.env` para `ljfdhrnvlsfaweuvnqxz`), ni usar el token de `/root/NEXO-CONTABLE/.env.local` salvo orden explícita de Waldy.
+- `service_role` en cliente/scripts/prompts; apagar RLS; editar migraciones aplicadas; correr `supabase test` contra producción (`ljfdhrnvlsfaweuvnqxz`) ni contra el proyecto remoto de pruebas (`xjwxnuwrjwymufvijbeg`).
+- Commitear `.env*`, claves, tokens (`/root/.supabase.env`, `/root/.supabase-pruebas.env`) o exports crudos de Alegra (`/root/alegra-refs/`).
+- Pedirle un token de Supabase a Waldy o abrir tarjetas `request_secret` para Supabase (el acceso CLI vive en `/root/.supabase-pruebas.env` para pruebas y `/root/.supabase.env` para producción), ni usar el token/proyecto de `/root/NEXO-CONTABLE/.env.local` o `qadkuyyysjwtbxbzgimn` salvo orden explícita de Waldy.
+- Apuntar `develop`, el preview del VPS, el desarrollo local o los worktrees a producción (`ljfdhrnvlsfaweuvnqxz`); todo ese trabajo va contra `OXYMAT-PRUEBAS` (`xjwxnuwrjwymufvijbeg`). Producción solo se modifica al delegar/aprobar el pase a `main` con auditoría pre-`main` + OK explícito de Waldy.
 - Usar `--no-verify`, `--force`, push/merge a `main` sin OK de Waldy, ni usar el logo/marca/teal de Alegra.
 - Habilitar `ECF_EMISION_HABILITADA`, poner `ecf_config.activo = true`, disparar envíos o runners contra `TesteCF`/`CerteCF`/`eCF`, reconectar la emisión automática al guardar factura, completar Pasos 13–15 DGII ni relajar `src/lib/ecf/candado-emision.test.ts` **sin orden explícita de Waldy**.
 - Escribir en WhatsApp ni contactar a terceros.
