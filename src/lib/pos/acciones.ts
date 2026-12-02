@@ -3,7 +3,9 @@
 import { revalidatePath } from "next/cache";
 
 import { getRol } from "@/lib/auth/rol";
+import { getContactosClientes } from "@/lib/facturacion/consultas";
 import { mensajeErrorRpc } from "@/lib/facturacion/errores";
+import type { ContactoResumen } from "@/lib/facturacion/tipos";
 import { createClient } from "@/lib/supabase/server";
 
 import {
@@ -47,6 +49,21 @@ export type ResultadoPOS<T> = { ok: true; data: T } | { ok: false; error: string
 
 function puedeEscribir(rol: string | null) {
   return rol === "admin" || rol === "contador";
+}
+
+function errorLecturaContactos(error: unknown): string {
+  if (error instanceof Error && error.message.trim() !== "") return error.message;
+  return "No se pudieron sincronizar los clientes.";
+}
+
+export async function obtenerContactosClientesPOS(): Promise<ResultadoPOS<ContactoResumen[]>> {
+  if ((await getRol()) === null) return { ok: false, error: "Sin permiso." };
+
+  try {
+    return { ok: true, data: await getContactosClientes() };
+  } catch (error) {
+    return { ok: false, error: errorLecturaContactos(error) };
+  }
 }
 
 /** Plantilla plana y JSON-safe: nunca se envía una clave con `undefined`. */

@@ -2,11 +2,13 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   getRol: vi.fn(),
+  getContactosClientes: vi.fn(),
   createClient: vi.fn(),
   revalidatePath: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/rol", () => ({ getRol: mocks.getRol }));
+vi.mock("@/lib/facturacion/consultas", () => ({ getContactosClientes: mocks.getContactosClientes }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.createClient }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 
@@ -18,6 +20,7 @@ const {
   crearCotizacionPOS,
   crearDevolucionPOS,
   crearTerminal,
+  obtenerContactosClientesPOS,
   registrarMovimientoTurno,
 } = await import("./acciones");
 
@@ -51,6 +54,38 @@ function conRpc(resultado: { data?: unknown; error?: unknown }) {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.getRol.mockResolvedValue("admin");
+});
+
+describe("obtenerContactosClientesPOS", () => {
+  test("devuelve la lista completa para sincronizarla en segundo plano", async () => {
+    const clientes = [
+      {
+        id: ID_CONTACTO,
+        nombre: "Consumidor Final",
+        rnc_cedula: "00000000000",
+        direccion: null,
+        telefono: null,
+        lista_precio_id: null,
+      },
+    ];
+    mocks.getContactosClientes.mockResolvedValue(clientes);
+
+    await expect(obtenerContactosClientesPOS()).resolves.toEqual({ ok: true, data: clientes });
+    expect(mocks.getContactosClientes).toHaveBeenCalledTimes(1);
+  });
+
+  test("sin sesión no consulta clientes", async () => {
+    mocks.getRol.mockResolvedValue(null);
+
+    await expect(obtenerContactosClientesPOS()).resolves.toEqual({ ok: false, error: "Sin permiso." });
+    expect(mocks.getContactosClientes).not.toHaveBeenCalled();
+  });
+
+  test("una caída de la lectura devuelve error controlado", async () => {
+    mocks.getContactosClientes.mockRejectedValue(new Error("red caída"));
+
+    await expect(obtenerContactosClientesPOS()).resolves.toEqual({ ok: false, error: "red caída" });
+  });
 });
 
 describe("crearTerminal", () => {
