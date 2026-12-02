@@ -24,6 +24,11 @@ interface LineaVentaLocal {
 
 const ESCALA = 10_000;
 
+/** Orden alfabético del catálogo en español, insensible a acentos y con números naturales. */
+export function ordenarCatalogoAlfabeticamente<T extends { nombre: string }>(productos: readonly T[]): T[] {
+  return [...productos].sort((a, b) => a.nombre.localeCompare(b.nombre, "es", { sensitivity: "base", numeric: true }));
+}
+
 function sinAcentos(valor: string): string {
   return valor
     .normalize("NFD")
@@ -38,13 +43,15 @@ function normalizar(valor: string | null | undefined): string {
 /** Coincide por nombre, referencia o marca, sin acentos ni mayúsculas. */
 export function filtrarCatalogoLocal(productos: readonly ProductoPOS[], filtro: FiltroCatalogoLocal): ProductoPOS[] {
   const termino = normalizar(filtro.busqueda);
-  return productos.filter((producto) => {
-    if (filtro.categoria !== "" && producto.categoria_id !== filtro.categoria) return false;
-    if (termino === "") return true;
-    return [producto.nombre, producto.referencia ?? "", producto.marca ?? ""].some((valor) =>
-      normalizar(valor).includes(termino),
-    );
-  });
+  return ordenarCatalogoAlfabeticamente(
+    productos.filter((producto) => {
+      if (filtro.categoria !== "" && producto.categoria_id !== filtro.categoria) return false;
+      if (termino === "") return true;
+      return [producto.nombre, producto.referencia ?? "", producto.marca ?? ""].some((valor) =>
+        normalizar(valor).includes(termino),
+      );
+    }),
+  );
 }
 
 /** Pistola del POS sin red: la referencia exacta entre los productos ya cargados. */

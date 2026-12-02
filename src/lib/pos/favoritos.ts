@@ -1,10 +1,10 @@
 /**
  * Favoritos del catálogo del POS.
  *
- * `productos.favorito_pos` es el favorito global que se marca en Inventario.
- * El POS agrega una capa local por navegador para que el cajero marque con la
- * estrella sin escribir en la base: el valor local manda (true marca y false
- * desmarca un favorito global) y se guarda en `localStorage`.
+ * `productos.favorito_pos` es el favorito global compartido. El POS además
+ * guarda una capa local por navegador en `localStorage`: el valor local manda
+ * (true marca y false desmarca un favorito global) y mantiene la experiencia
+ * optimista si la escritura en Supabase falla o el perfil es de solo lectura.
  */
 
 export const CLAVE_FAVORITOS_POS = "pos:favoritos:v1";
