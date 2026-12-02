@@ -1,21 +1,15 @@
 import { cache } from "react";
 
-import { centavos } from "@/lib/reportes/dinero";
-import { periodoAnterior } from "@/lib/reportes/estados/fechas";
-import { consultarEnLotes } from "@/lib/supabase/lotes";
-import { paginarConsulta } from "@/lib/supabase/paginar";
 import { createClient } from "@/lib/supabase/server";
+import type { Json } from "@/lib/supabase/types";
 
-import {
-  agruparFlujo,
-  agruparGastos,
-  agruparTopClientes,
-  agruparTopProductos,
-  type DistribucionGastos,
-  type FlujoTransacciones,
-  type LineaMovimiento,
-  type TopCliente,
-  type TopProducto,
+import type {
+  DistribucionGastos,
+  FlujoTransacciones,
+  GastoParticipacion,
+  PuntoFlujo,
+  TopCliente,
+  TopProducto,
 } from "./calculos";
 
 export interface GrupoCartera {
@@ -82,113 +76,113 @@ export interface RespuestaWidgets {
   error: string | null;
 }
 
-interface CuentaWidget {
-  id: string;
-  nombre: string;
-  tipo: string;
-  es_caja_banco: boolean;
+type ObjetoJson = { [key: string]: Json | undefined };
+
+function esObjetoJson(valor: Json | undefined): valor is ObjetoJson {
+  return typeof valor === "object" && valor !== null && !Array.isArray(valor);
 }
 
-interface AsientoFecha {
-  id: string;
-  fecha: string;
+function esNumero(valor: Json | undefined): valor is number {
+  return typeof valor === "number" && Number.isFinite(valor);
 }
 
-interface LineaWidget {
-  asiento_id: string;
-  cuenta_id: string;
-  debito: number | string | null;
-  credito: number | string | null;
+function esNumeroONulo(valor: Json | undefined): valor is number | null {
+  return valor === null || esNumero(valor);
+}
+
+function esTexto(valor: Json | undefined): valor is string {
+  return typeof valor === "string";
+}
+
+function esTextoONulo(valor: Json | undefined): valor is string | null {
+  return valor === null || esTexto(valor);
+}
+
+function parsearLista<T>(valor: Json | undefined, parsear: (item: Json) => T | null): T[] | null {
+  if (!Array.isArray(valor)) return null;
+
+  const resultado: T[] = [];
+  for (const item of valor) {
+    const parseado = parsear(item);
+    if (parseado == null) return null;
+    resultado.push(parseado);
+  }
+  return resultado;
+}
+
+function parsearPuntoFlujo(valor: Json): PuntoFlujo | null {
+  if (!esObjetoJson(valor)) return null;
+  const fecha = valor.fecha;
+  const ingresos = valor.ingresos;
+  const egresos = valor.egresos;
+  if (!esTexto(fecha) || !esNumero(ingresos) || !esNumero(egresos)) return null;
+  return { fecha, ingresos, egresos };
+}
+
+function parsearGasto(valor: Json): GastoParticipacion | null {
+  if (!esObjetoJson(valor)) return null;
+  const nombre = valor.nombre;
+  const monto = valor.valor;
+  const participacion = valor.participacion;
+  if (!esTexto(nombre) || !esNumero(monto) || !esNumero(participacion)) return null;
+  return { nombre, valor: monto, participacion };
 }
 
 /**
- * Flujo de transacciones (entradas/salidas de caja y banco por día) y
- * distribución de gastos (top 5 de cuentas de gasto) en una sola pasada.
- *
- * La comparación del flujo es contra el período inmediato anterior del mismo
- * largo. Se lee en dos pasos indexados — asientos por fecha y luego sus
- * líneas — como `getIngresosGastosMensual` de bancos: filtrar la fecha desde
- * `asiento_lineas` recorre el histórico completo y agota el timeout.
+ * Valida el JSON camelCase de `dashboard_widgets_flujo_gastos` antes de
+ * entregarlo a la UI. Los montos ya vienen en centavos desde la RPC.
+ */
+export function parsearDatosWidgets(data: Json): DatosWidgets | null {
+  if (!esObjetoJson(data)) return null;
+
+  const flujoValor = data.flujo;
+  const gastosValor = data.gastos;
+  if (!esObjetoJson(flujoValor) || !esObjetoJson(gastosValor)) return null;
+
+  const puntos = parsearLista(flujoValor.puntos, parsearPuntoFlujo);
+  const items = parsearLista(gastosValor.items, parsearGasto);
+  if (puntos == null || items == null) return null;
+
+  const totalIngresos = flujoValor.totalIngresos;
+  const totalEgresos = flujoValor.totalEgresos;
+  const variacionIngresos = flujoValor.variacionIngresos;
+  const variacionEgresos = flujoValor.variacionEgresos;
+  const totalGastos = gastosValor.total;
+  if (
+    !esNumero(totalIngresos) ||
+    !esNumero(totalEgresos) ||
+    !esNumeroONulo(variacionIngresos) ||
+    !esNumeroONulo(variacionEgresos) ||
+    !esNumero(totalGastos)
+  ) {
+    return null;
+  }
+
+  return {
+    flujo: { puntos, totalIngresos, totalEgresos, variacionIngresos, variacionEgresos },
+    gastos: { items, total: totalGastos },
+  };
+}
+
+/**
+ * Flujo de transacciones y distribución de gastos calculados en Postgres en
+ * una sola llamada; si la RPC falla o cambia de forma, la UI recibe error.
  */
 export const obtenerDatosWidgets = cache(async (desde: string, hasta: string): Promise<RespuestaWidgets> => {
   const supabase = await createClient();
-  const anterior = periodoAnterior(desde, hasta);
+  const { data, error } = await supabase.rpc("dashboard_widgets_flujo_gastos", {
+    p_desde: desde,
+    p_hasta: hasta,
+  });
 
-  const { data: cuentas, error: errorCuentas } = await supabase
-    .from("cuentas")
-    .select("id, nombre, tipo, es_caja_banco")
-    .order("codigo")
-    .returns<CuentaWidget[]>();
+  if (error) return { datos: null, error: error.message };
 
-  if (errorCuentas) return { datos: null, error: errorCuentas.message };
-
-  const idsCajaBanco = new Set<string>();
-  const idsGasto = new Set<string>();
-  const nombrePorCuenta = new Map<string, string>();
-  for (const cuenta of cuentas ?? []) {
-    nombrePorCuenta.set(cuenta.id, cuenta.nombre);
-    if (cuenta.es_caja_banco) idsCajaBanco.add(cuenta.id);
-    if (cuenta.tipo === "gasto") idsGasto.add(cuenta.id);
+  const datos = parsearDatosWidgets(data);
+  if (datos == null) {
+    return { datos: null, error: "La respuesta de dashboard_widgets_flujo_gastos no tiene la estructura esperada." };
   }
 
-  const idsRelevantes = [...idsCajaBanco, ...idsGasto];
-  if (idsRelevantes.length === 0) {
-    return {
-      datos: {
-        flujo: { puntos: [], totalIngresos: 0, totalEgresos: 0, variacionIngresos: null, variacionEgresos: null },
-        gastos: { items: [], total: 0 },
-      },
-      error: null,
-    };
-  }
-
-  // Un solo rango cubre el período y el anterior; cada línea se reparte por fecha.
-  const { data: asientos, error: errorAsientos } = await paginarConsulta((inicio, fin) =>
-    supabase
-      .from("asientos")
-      .select("id, fecha")
-      .gte("fecha", anterior.desde)
-      .lte("fecha", hasta)
-      .neq("origen_tipo", "transferencia")
-      .order("fecha", { ascending: true })
-      .order("id", { ascending: true })
-      .range(inicio, fin)
-      .returns<AsientoFecha[]>(),
-  );
-
-  if (errorAsientos) return { datos: null, error: errorAsientos.message };
-
-  const fechaPorAsiento = new Map((asientos ?? []).map((asiento) => [asiento.id, asiento.fecha]));
-
-  const { data: filas, error: errorLineas } = await consultarEnLotes([...fechaPorAsiento.keys()], (lote) =>
-    paginarConsulta((inicio, fin) =>
-      supabase
-        .from("asiento_lineas")
-        .select("asiento_id, cuenta_id, debito, credito")
-        .in("asiento_id", lote)
-        .in("cuenta_id", idsRelevantes)
-        .order("id")
-        .range(inicio, fin)
-        .returns<LineaWidget[]>(),
-    ),
-  );
-
-  if (errorLineas) return { datos: null, error: errorLineas.message };
-
-  const lineas: LineaMovimiento[] = (filas ?? []).map((fila) => ({
-    asientoId: fila.asiento_id,
-    cuentaId: fila.cuenta_id,
-    debito: centavos(fila.debito),
-    credito: centavos(fila.credito),
-  }));
-
-  return {
-    datos: {
-      flujo: agruparFlujo(lineas, fechaPorAsiento, idsCajaBanco, anterior.hasta),
-      gastos: agruparGastos(lineas, fechaPorAsiento, idsGasto, nombrePorCuenta, anterior.hasta),
-    },
-    error: null,
-  };
+  return { datos, error: null };
 });
 
 export interface TopVentas {
@@ -201,79 +195,55 @@ export interface RespuestaTopVentas {
   error: string | null;
 }
 
-interface FacturaTopFila {
-  id: string;
-  contacto_id: string;
-  total: number | string | null;
-  contactos: { nombre: string } | null;
-}
+/**
+ * Valida el JSON camelCase de `dashboard_top_ventas`. Los montos ya vienen en
+ * centavos y `items` conserva las unidades vendidas como número decimal.
+ */
+export function parsearTopVentas(data: Json): TopVentas | null {
+  if (!esObjetoJson(data)) return null;
 
-interface LineaTopFila {
-  factura_id: string;
-  producto_id: string | null;
-  descripcion: string;
-  cantidad: number | string | null;
-  total: number | string | null;
-  productos: { nombre: string; referencia: string | null } | null;
+  const productosValor = data.productos;
+  const clientesValor = data.clientes;
+  if (!Array.isArray(productosValor) || !Array.isArray(clientesValor)) return null;
+
+  const productos: TopProducto[] = [];
+  for (const productoValor of productosValor) {
+    if (!esObjetoJson(productoValor)) return null;
+    const nombre = productoValor.nombre;
+    const referencia = productoValor.referencia;
+    const items = productoValor.items;
+    const total = productoValor.total;
+    if (!esTexto(nombre) || !esTextoONulo(referencia) || !esNumero(items) || !esNumero(total)) return null;
+    productos.push({ nombre, referencia, items, total });
+  }
+
+  const clientes: TopCliente[] = [];
+  for (const clienteValor of clientesValor) {
+    if (!esObjetoJson(clienteValor)) return null;
+    const nombre = clienteValor.nombre;
+    const documentos = clienteValor.documentos;
+    const total = clienteValor.total;
+    if (!esTexto(nombre) || !esNumero(documentos) || !esNumero(total)) return null;
+    clientes.push({ nombre, documentos, total });
+  }
+
+  return { productos, clientes };
 }
 
 /**
- * Top 5 de productos y de clientes del período: mismas facturas que la
- * gráfica de ventas (no anuladas, totales con impuestos incluidos).
+ * Top 5 de productos y de clientes del período calculado en Postgres: mismas
+ * facturas que la gráfica de ventas (no anuladas, totales con impuestos).
  */
 export const obtenerTopVentas = cache(async (desde: string, hasta: string): Promise<RespuestaTopVentas> => {
   const supabase = await createClient();
+  const { data, error } = await supabase.rpc("dashboard_top_ventas", { p_desde: desde, p_hasta: hasta });
 
-  const { data: facturas, error: errorFacturas } = await paginarConsulta((inicio, fin) =>
-    supabase
-      .from("facturas")
-      .select("id, contacto_id, total, contactos(nombre)")
-      .gte("fecha", desde)
-      .lte("fecha", hasta)
-      .neq("estado", "anulada")
-      .order("fecha", { ascending: true })
-      .order("id", { ascending: true })
-      .range(inicio, fin)
-      .returns<FacturaTopFila[]>(),
-  );
+  if (error) return { top: null, error: error.message };
 
-  if (errorFacturas) return { top: null, error: errorFacturas.message };
+  const top = parsearTopVentas(data);
+  if (top == null) {
+    return { top: null, error: "La respuesta de dashboard_top_ventas no tiene la estructura esperada." };
+  }
 
-  const clientes = agruparTopClientes(
-    (facturas ?? []).map((factura) => ({
-      contactoId: factura.contacto_id,
-      total: centavos(factura.total),
-      nombreContacto: factura.contactos?.nombre ?? "Cliente",
-    })),
-  );
-
-  const ids = (facturas ?? []).map((factura) => factura.id);
-  if (ids.length === 0) return { top: { productos: [], clientes }, error: null };
-
-  const { data: filas, error: errorLineas } = await consultarEnLotes(ids, (lote) =>
-    paginarConsulta((inicio, fin) =>
-      supabase
-        .from("factura_lineas")
-        .select("factura_id, producto_id, descripcion, cantidad, total, productos(nombre, referencia)")
-        .in("factura_id", lote)
-        .order("id")
-        .range(inicio, fin)
-        .returns<LineaTopFila[]>(),
-    ),
-  );
-
-  if (errorLineas) return { top: null, error: errorLineas.message };
-
-  const productos = agruparTopProductos(
-    (filas ?? []).map((fila) => ({
-      productoId: fila.producto_id,
-      descripcion: fila.descripcion,
-      cantidad: Number(fila.cantidad ?? 0),
-      total: centavos(fila.total),
-      nombreProducto: fila.productos?.nombre ?? null,
-      referenciaProducto: fila.productos?.referencia ?? null,
-    })),
-  );
-
-  return { top: { productos, clientes }, error: null };
+  return { top, error: null };
 });
