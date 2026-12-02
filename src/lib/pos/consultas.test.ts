@@ -21,6 +21,7 @@ import { aperturaJson, ID_CONTACTO, ID_CUENTA, ID_FACTURA, ID_TERMINAL, ID_TURNO
 
 const ALMACEN = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const LISTA = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const ID_ASIENTO_APERTURA = "99999999-9999-4999-8999-999999999999";
 
 interface RespuestaMock {
   data: unknown;
@@ -133,7 +134,7 @@ describe("getTerminal", () => {
 
 describe("getTurnoAbierto", () => {
   test("devuelve el turno abierto con sus montos como texto", async () => {
-    const from = vi.fn(() => cadena({ data: filaTurno, error: null }));
+    const from = vi.fn(() => cadena({ data: { ...filaTurno, asiento_apertura_id: ID_ASIENTO_APERTURA }, error: null }));
     mocks.createClient.mockResolvedValue({ from });
 
     const turno = await getTurnoAbierto(ID_TERMINAL);
@@ -141,6 +142,7 @@ describe("getTurnoAbierto", () => {
     expect(turno?.numero).toBe(4);
     expect(turno?.base_inicial).toBe("0");
     expect(turno?.estado).toBe("abierto");
+    expect(turno?.asiento_apertura_id).toBe(ID_ASIENTO_APERTURA);
   });
 
   test("sin turno abierto devuelve null y un id inválido no consulta", async () => {
@@ -155,16 +157,44 @@ describe("getTurnoAbierto", () => {
 
 describe("getResumenTurno", () => {
   test("llama pos_resumen_turno y mapea el bloque resumen", async () => {
-    const rpc = vi.fn().mockResolvedValue({ data: aperturaJson(), error: null });
+    const base = aperturaJson();
+    const payload = {
+      ...base,
+      turno: { ...base.turno, asiento_apertura_id: ID_ASIENTO_APERTURA },
+      terminal: { ...base.terminal, cuenta_cierre_id: ID_CUENTA, cuenta_cierre_nombre: "Fondo de tesorería" },
+      asiento_apertura: {
+        id: ID_ASIENTO_APERTURA,
+        numero: 41,
+        fecha: "2026-11-20",
+        descripcion:
+          "Transferencias bancarias, desde la cuenta Fondo de tesorería hacia la cuenta Caja general · Apertura de turno 4",
+        total: 100,
+      },
+    };
+    const rpc = vi.fn().mockResolvedValue({ data: payload, error: null });
     mocks.createClient.mockResolvedValue({ rpc });
 
     const vista = await getResumenTurno(ID_TURNO);
 
     expect(rpc).toHaveBeenCalledWith("pos_resumen_turno", { p_turno_id: ID_TURNO });
     expect(vista?.turno.numero).toBe(4);
+    expect(vista?.turno.asiento_apertura_id).toBe(ID_ASIENTO_APERTURA);
+    expect(vista?.asiento_apertura?.numero).toBe(41);
+    expect(vista?.asiento_apertura?.total).toBe("100");
     expect(vista?.terminal.nombre).toBe("Caja 1");
+    expect(vista?.terminal.cuenta_cierre_nombre).toBe("Fondo de tesorería");
     expect(vista?.resumen.efectivo.efectivo_esperado).toBe("306");
     expect(vista?.resumen.movimientos[0]?.vigente).toBe(true);
+  });
+
+  test("mantiene compatibilidad con una respuesta anterior sin asiento de apertura", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: aperturaJson(), error: null });
+    mocks.createClient.mockResolvedValue({ rpc });
+
+    const vista = await getResumenTurno(ID_TURNO);
+
+    expect(vista?.turno.asiento_apertura_id).toBeNull();
+    expect(vista?.asiento_apertura).toBeNull();
   });
 
   test("conserva el SQLSTATE para detectar POS no instalado", async () => {

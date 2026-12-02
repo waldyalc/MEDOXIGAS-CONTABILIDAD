@@ -155,6 +155,7 @@ export interface TurnoPOS {
   diferencia: Decimal | null;
   asiento_diferencia_id: string | null;
   asiento_traslado_id?: string | null;
+  asiento_apertura_id?: string | null;
   observaciones: string | null;
   /** Nombre del usuario cuando es el de la sesión; `null` si no se puede leer. */
   abierto_por_nombre?: string | null;
@@ -248,6 +249,7 @@ export interface ResumenTurnoVista {
   terminal: TerminalPOSResumen;
   empresa: EmpresaPOS | null;
   resumen: ResumenTurno;
+  asiento_apertura?: AsientoResumenPOS | null;
   asiento_traslado?: AsientoResumenPOS | null;
 }
 
@@ -256,6 +258,7 @@ export interface AperturaTurnoPOS {
   terminal: TerminalPOSResumen;
   empresa: EmpresaPOS | null;
   resumen: ResumenTurno;
+  asiento_apertura?: AsientoResumenPOS | null;
 }
 
 export interface MovimientoTurnoPOSResultado {
@@ -277,6 +280,7 @@ export interface CierreTurnoPOS {
   empresa: EmpresaPOS | null;
   resumen: ResumenTurno;
   asiento_diferencia: AsientoResumenPOS | null;
+  asiento_apertura?: AsientoResumenPOS | null;
   asiento_traslado?: AsientoResumenPOS | null;
 }
 
@@ -286,6 +290,58 @@ export interface AsientoResumenPOS {
   fecha: string;
   descripcion: string;
   total: Decimal;
+}
+
+export interface TesoreriaTerminalPOS {
+  cuenta_cierre_id: string | null;
+  cuenta_cierre_nombre: string | null;
+}
+
+export interface AsientoAperturaRpc {
+  asiento_apertura_id: string | null;
+  asiento_apertura: AsientoResumenPOS | null;
+}
+
+function registroRpc(valor: unknown): Record<string, unknown> | null {
+  return typeof valor === "object" && valor !== null ? (valor as Record<string, unknown>) : null;
+}
+
+function textoRpc(valor: unknown): string | null {
+  return typeof valor === "string" && valor.trim() !== "" ? valor : null;
+}
+
+function numeroRpc(valor: unknown): number | null {
+  return typeof valor === "number" && Number.isFinite(valor) ? valor : null;
+}
+
+function decimalRpc(valor: unknown): Decimal | null {
+  if (typeof valor === "number" && Number.isFinite(valor)) return String(valor);
+  if (typeof valor === "string" && valor.trim() !== "") return valor.trim();
+  return null;
+}
+
+export function extraerAsientoAperturaRpc(payload: unknown): AsientoAperturaRpc {
+  const raiz = registroRpc(payload);
+  const turno = registroRpc(raiz?.turno);
+  const asientoIdTurno = textoRpc(turno?.asiento_apertura_id);
+  const crudo = registroRpc(raiz?.asiento_apertura);
+
+  if (!crudo) return { asiento_apertura_id: asientoIdTurno, asiento_apertura: null };
+
+  const id = textoRpc(crudo.id);
+  const numero = numeroRpc(crudo.numero);
+  const fecha = textoRpc(crudo.fecha);
+  const descripcion = textoRpc(crudo.descripcion);
+  const total = decimalRpc(crudo.total);
+
+  if (!id || numero === null || !fecha || !descripcion || total === null) {
+    return { asiento_apertura_id: asientoIdTurno, asiento_apertura: null };
+  }
+
+  return {
+    asiento_apertura_id: asientoIdTurno ?? id,
+    asiento_apertura: { id, numero, fecha, descripcion, total },
+  };
 }
 
 // ---------------------------------------------------------------------------
