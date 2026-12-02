@@ -74,7 +74,7 @@ describe("color global de marca", () => {
     expect(css).not.toContain("181.912");
   });
 
-  it("el preset Medoxigas deriva sus acentos principales de la marca", () => {
+  it("el preset OXYMAT deriva sus acentos principales de la marca", () => {
     const preset = leer("src/styles/presets/medoxigas.css");
 
     for (const token of ["--primary", "--ring", "--chart-1", "--sidebar-primary", "--sidebar-ring"]) {
