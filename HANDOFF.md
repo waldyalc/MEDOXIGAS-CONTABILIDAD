@@ -8,9 +8,9 @@
 ## Estado del repo y entornos (02-12-2026)
 
 - **Repositorio activo:** `waldyalc/OXYMAT-FERRETERIA-ERP` (respaldo privado en `waldyalc/MEDOXIGAS-CONTABILIDAD-BACKUP` hasta `3dd86d2`).
-- **Producción Vercel (`main`):** `https://ferreteria.medoxigas.com` (y `https://medoxigas-contabilidad.vercel.app`). Aún en `3dd86d2` — **nada sube a `main` sin auditoría pre-`main` (`Gemini 4 Neon High`) + OK explícito de Waldy**.
-- **Preview único del VPS (`develop`):** `https://medoxigas-agentes.tail25e53a.ts.net` (`medoxigas-preview.service`, puerto `3010`, `/root/OXYMAT-FERRETERIA-ERP`). Reconstruido y verificado `HTTP 200` tras Olas 1 y 2.
-- **Supabase producción (`ljfdhrnvlsfaweuvnqxz`):** CLI actualizado a **v3.5.0**, token permanente renovado en `/root/.supabase.env` (`chmod 600`; **nunca** pedir token por chat ni usar el de `/root/NEXO-CONTABLE/.env.local`). Migraciones al día hasta `20261202142419_pos_apertura_traslado_turno.sql` y `src/lib/supabase/types.ts` sincronizado.
+- **Producción (`main` / Vercel):** `https://ferreteria.medoxigas.com` (y `https://medoxigas-contabilidad.vercel.app`) con Supabase **`MEDOXIGAS-CONTABILIDAD`** (`ljfdhrnvlsfaweuvnqxz`, `ca-central-1`). Aún en `3dd86d2` — **nada sube a `main` sin auditoría pre-`main` (`Gemini 4 Neon High`) + OK explícito de Waldy**. Migraciones de producción al día hasta `20261202142419_pos_apertura_traslado_turno.sql` y `src/lib/supabase/types.ts` sincronizado.
+- **Pruebas / preview único del VPS (`develop`):** `https://medoxigas-agentes.tail25e53a.ts.net` (`medoxigas-preview.service`, puerto `3010`, `/root/OXYMAT-FERRETERIA-ERP`) con Supabase **`OXYMAT-PRUEBAS`** (`xjwxnuwrjwymufvijbeg`, `us-east-1`, organización `Nexo Contable` autorizada por Waldy). Todo desarrollo, POS, capturas y migraciones de `develop` van solo contra este proyecto.
+- **Re-clonado Producción → Pruebas:** `node scripts/clonar-prod-a-pruebas.mjs --confirm` (lee producción en modo solo lectura y escribe solo en `xjwxnuwrjwymufvijbeg`). Credenciales CLI separadas: `/root/.supabase-pruebas.env` para pruebas y `/root/.supabase.env` para producción (`chmod 600`; **nunca** pedir token por chat, commitearlas ni usar `/root/NEXO-CONTABLE/.env.local` ni el proyecto `qadkuyyysjwtbxbzgimn`). CLI Supabase **v3.5.0**.
 - **Variables receptoras OXYMAT en Vercel Production:** configuradas como secretos de plataforma tras `ERR-015`. Nunca imprimir ni copiar valores.
 
 ## Bloque cerrado hoy (02-12-2026 — Olas 1 y 2 en `develop`)
