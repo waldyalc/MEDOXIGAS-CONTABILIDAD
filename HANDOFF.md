@@ -5,13 +5,32 @@
 > Bitácora maestra DGII (Obsidian): [docs/bitacora-ecf-dgii.md](docs/bitacora-ecf-dgii.md) (copia fuera del repo en `/root/referencias/ecf-oxymat/BITACORA-ECF-DGII-OBSIDIAN.md`).
 > Guía operativa Pasos 7–15: [docs/investigaciones/dgii-pasos-7-15.md](docs/investigaciones/dgii-pasos-7-15.md).
 
-## Estado del repo y entornos (01-12-2026)
+## Estado del repo y entornos (02-12-2026)
 
-- **Repositorio activo:** `waldyalc/OXYMAT-FERRETERIA-ERP` (renombrado desde `MEDOXIGAS-CONTABILIDAD` para evolucionar hacia ERP completo; respaldo privado completo en `waldyalc/MEDOXIGAS-CONTABILIDAD-BACKUP` hasta `3dd86d2`).
-- **Producción Vercel (`main`):** `https://ferreteria.medoxigas.com` (y `https://medoxigas-contabilidad.vercel.app`). Sincronizado con el cierre del candado duro e-CF (`3dd86d2`).
-- **Preview único del VPS (`develop`):** `https://medoxigas-agentes.tail25e53a.ts.net` (`medoxigas-preview.service`, puerto `3010`, `/root/OXYMAT-FERRETERIA-ERP`). La rama histórica `feat/pos-alegra-exacto` quedó cerrada y sustituida por `develop`.
-- **Supabase producción (`ljfdhrnvlsfaweuvnqxz`):** migraciones e-CF aplicadas; certificado `.p12` de OXYMAT cifrado en `ecf_config`; Pasos 2–4 persistidos en `ecf_envios` (`certecf`). No hay valores de secretos en este archivo.
+- **Repositorio activo:** `waldyalc/OXYMAT-FERRETERIA-ERP` (respaldo privado en `waldyalc/MEDOXIGAS-CONTABILIDAD-BACKUP` hasta `3dd86d2`).
+- **Producción Vercel (`main`):** `https://ferreteria.medoxigas.com` (y `https://medoxigas-contabilidad.vercel.app`). Aún en `3dd86d2` — **nada sube a `main` sin auditoría pre-`main` (`Gemini 4 Neon High`) + OK explícito de Waldy**.
+- **Preview único del VPS (`develop`):** `https://medoxigas-agentes.tail25e53a.ts.net` (`medoxigas-preview.service`, puerto `3010`, `/root/OXYMAT-FERRETERIA-ERP`). Reconstruido y verificado `HTTP 200` tras Olas 1 y 2.
+- **Supabase producción (`ljfdhrnvlsfaweuvnqxz`):** CLI actualizado a **v3.5.0**, token permanente renovado en `/root/.supabase.env` (`chmod 600`; **nunca** pedir token por chat ni usar el de `/root/NEXO-CONTABLE/.env.local`). Migraciones al día hasta `20261202142419_pos_apertura_traslado_turno.sql` y `src/lib/supabase/types.ts` sincronizado.
 - **Variables receptoras OXYMAT en Vercel Production:** configuradas como secretos de plataforma tras `ERR-015`. Nunca imprimir ni copiar valores.
+
+## Bloque cerrado hoy (02-12-2026 — Olas 1 y 2 en `develop`)
+
+1. **Marca OXYMAT:** logo oficial (`public/marca/logo-oxymat.png` + `empresa.logo_url`) y color `#ee6c22` en todo ERP/POS/PDF/exportaciones + candado `src/lib/marca-oxymat.test.ts`.
+2. **POS unificado y ciclo de efectivo exacto (`RD$0.00` en reposo):**
+   - `/pos/historial` unifica ventas POS y Contabilidad (ventana 15 días), descarga PDF carta (`src/lib/pos/factura-pdf.tsx`), pagos multifactura (`pago_recibido_aplicaciones`), catálogo alfabético y favoritos persistentes.
+   - Migraciones aplicadas en producción: `20261202020948_pos_traslado_cierre_y_bancos_activos.sql` y `20261202142419_pos_apertura_traslado_turno.sql` (58/58 pgTAP POS en verde).
+   - `Terminal SANDY URBAEZ`: cajón `1110` en **`RD$0.00`**, **Fondo de tesorería (apertura y cierre)** → `1111 José Bija` (`RD$78,840.00`), transferencias POS → `1112 LISTA NEGRA` (`RD$193,280.21`). `ZZCAPTURA Caja 1` desactivada.
+3. **Bancos y cajas + Ficha de Banco copia exacta de Alegra:**
+   - Solo 3 cuentas activas visibles (`1110` `RD$0.00`, `1111 José Bija` `RD$78,840.00`, `1112 LISTA NEGRA- FONDO DE TESORERIA JARDI ALCANTARA` `tipo_banco: banco` en `RD$193,280.21` con los 509 movimientos 2026 del Excel cargados).
+   - `/dashboard/bancos/[id]` reimplementada con las 7 columnas exactas de Alegra (`Fecha`, `Tercero` con RNC, `Conciliado`, `Cuenta contable` con tooltip completo, `Estado`, `Valor` verde/rojo, `Acciones`), orden descendente y `Asiento contable` en el movimiento más reciente.
+   - Dashboard «Productos más vendidos» corregido (espacio entre referencia y nombre, HALLAZGO-18).
+
+## Próximo bloque sugerido (hilo nuevo limpio — Bloque B: Saneamiento datos Alegra)
+
+Según `Auditoria-Ferreteria-vs-Alegra.md` (verificado contra BD real — **NO re-importar HALLAZGO-05/06**: ya existen `1,674` asientos `Ingreso Alegra` y `3,175` `Egreso Alegra` en `asientos`):
+1. **Fiscal/crítico:** corregir las 4 facturas `E31` renumeradas como `B01` (HALLAZGO-07), arreglar `B0200018457` / `B0200018454` (HALLAZGO-08), importar 33 notas de crédito de venta (HALLAZGO-03) y 150 facturas anuladas (HALLAZGO-04).
+2. **Operación POS/Inventario:** poblar `producto_precios` (HALLAZGO-11), `categorias_productos` (HALLAZGO-13), ~313 imágenes faltantes (HALLAZGO-12), 35 cotizaciones (HALLAZGO-09), costos promedio en `0` (HALLAZGO-14) y `contacto_id` faltante en asientos `Ingreso/Egreso Alegra`.
+3. **Opcional (requiere OK de Waldy):** borrado físico de `ZZCAPTURA Caja 1` y las 5 cuentas bancarias vacías sin movimientos (`1102`, `1106`, `1109`, `1120`, `1122`), y auditoría pre-`main` (`Gemini 4 Neon High`) para pasar `develop` → `main`.
 
 ## Estado e-CF OXYMAT SRL (`131488791`) — cerrado en pausa deliberada
 
