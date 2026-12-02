@@ -97,7 +97,7 @@ export function SeccionAsiento({
 
       <PapelImpresion>
         <div className="mb-6 flex flex-col gap-1">
-          <h1 className="text-xl font-semibold">{empresa?.nombre ?? "MEDOXIGAS"}</h1>
+          <h1 className="text-xl font-semibold">{empresa?.nombre ?? "OXYMAT, SRL"}</h1>
           <p className="text-sm">Asiento contable #{asiento.numero}</p>
           <p className="text-sm">
             {formatoDia(asiento.fecha)} · {origenEtiqueta}

@@ -41,7 +41,7 @@ function aplicarEstiloFila(celda: Cell, fila: FilaReporte, esPrimeraColumna: boo
 
 export async function tablaAExcel(tabla: TablaReporte, generadoEn: Date = new Date()): Promise<ArrayBuffer> {
   const libro = new Workbook();
-  libro.creator = "MEDOXIGAS ALC, SRL";
+  libro.creator = "OXYMAT, SRL";
   libro.created = generadoEn;
   libro.modified = generadoEn;
 
@@ -50,7 +50,7 @@ export async function tablaAExcel(tabla: TablaReporte, generadoEn: Date = new Da
 
   hoja.columns = tabla.columnas.map((columna) => ({ width: anchoColumna(columna, tabla.filas) }));
 
-  hoja.getCell(1, 1).value = "MEDOXIGAS ALC, SRL";
+  hoja.getCell(1, 1).value = "OXYMAT, SRL";
   hoja.getCell(1, 1).font = { bold: true, size: 14 };
   hoja.getCell(2, 1).value = tabla.titulo;
   hoja.getCell(2, 1).font = { bold: true, size: 12 };

@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import Image from "next/image";
 import Link from "next/link";
 
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
@@ -36,10 +35,11 @@ const estiloBotonMenu =
 
 interface AppSidebarProps {
   readonly perfil: Perfil | null;
+  readonly empresa?: { nombre: string | null; logo_url: string | null } | null;
   readonly className?: string;
 }
 
-export function AppSidebar({ perfil, className }: AppSidebarProps) {
+export function AppSidebar({ perfil, empresa, className }: AppSidebarProps) {
   const { open, setOpen, openMobile, setOpenMobile } = useSidebar();
   const esCajon = useConsultaMedia("(max-width: 1023px)");
   const [hoverRiel, setHoverRiel] = useState(false);
@@ -77,18 +77,15 @@ export function AppSidebar({ perfil, className }: AppSidebarProps) {
       <SidebarHeader className="h-16 shrink-0 flex-row items-center justify-between gap-0 px-3 py-0 group-data-[state=collapsed]:justify-center group-data-[state=collapsed]:px-1">
         <Link
           href="/dashboard"
-          aria-label="Medoxigas Contabilidad"
+          aria-label={empresa?.nombre?.trim() || "OXYMAT Ferretería"}
           onClick={() => setOpenMobile(false)}
           className="flex min-w-0 items-center overflow-hidden group-data-[state=collapsed]:hidden"
         >
-          <Image
-            src="/marca/logo-medoxigas.png"
-            alt="Medoxigas"
-            width={500}
-            height={260}
-            sizes="96px"
-            priority
-            className="h-12 w-auto max-w-[170px] object-contain object-left dark:brightness-0 dark:invert"
+          {/* biome-ignore lint/performance/noImgElement: logo configurable de la empresa */}
+          <img
+            src={empresa?.logo_url?.trim() || "/marca/logo-oxymat.png"}
+            alt={empresa?.nombre?.trim() || "OXYMAT, S.R.L."}
+            className="h-11 w-auto max-w-[175px] rounded object-contain object-left dark:bg-white/95 dark:p-0.5"
           />
         </Link>
         <Button

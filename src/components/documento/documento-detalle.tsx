@@ -140,8 +140,8 @@ export function TarjetaDocumento({
   numeroDocumento: string;
   children: ReactNode;
 }) {
-  const nombreEmpresa = empresa?.nombre?.trim() || "MEDOXIGAS ALC, SRL";
-  const logo = empresa?.logo_url?.trim() || "/marca/logo-medoxigas.png";
+  const nombreEmpresa = empresa?.nombre?.trim() || "OXYMAT, SRL";
+  const logo = empresa?.logo_url?.trim() || "/marca/logo-oxymat.png";
 
   return (
     <Card className="bg-card gap-0 rounded-[12px] border border-slate-400/20 py-0 shadow-none ring-0 [--card-spacing:0px]">

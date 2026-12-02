@@ -83,7 +83,7 @@ describe("tablaAExcel", () => {
   it("escribe encabezado, fechas y columnas", async () => {
     const hoja = await exportarYLeer(TABLA);
 
-    expect(hoja.getCell("A1").value).toBe("MEDOXIGAS ALC, SRL");
+    expect(hoja.getCell("A1").value).toBe("OXYMAT, SRL");
     expect(hoja.getCell("A2").value).toBe("Cuentas por cobrar");
     expect(hoja.getCell("A3").value).toBe("Fecha de corte: 31/01/2026");
     expect(hoja.getCell("A4").value).toBe(`Generado: ${formatearFechaHora(GENERADO_EN)}`);

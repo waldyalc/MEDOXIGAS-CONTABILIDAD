@@ -50,7 +50,7 @@ export function ImpresionReporte({ anio, mes, filas, empresa, totales }: Props) 
         <article className="bg-white px-8 py-6 text-[9px] leading-[12px] text-slate-900">
           <header className="flex items-start justify-between gap-8 border-b-2 border-slate-800 pb-3">
             <div>
-              <p className="text-[14px] font-bold">{empresa?.nombre ?? "MEDOXIGAS ALC, SRL"}</p>
+              <p className="text-[14px] font-bold">{empresa?.nombre ?? "OXYMAT, SRL"}</p>
               {empresa?.rnc ? <p>RNC: {empresa.rnc}</p> : null}
               {empresa?.direccion ? <p>{empresa.direccion}</p> : null}
             </div>
@@ -155,7 +155,7 @@ export function ImpresionReporte({ anio, mes, filas, empresa, totales }: Props) 
           </table>
 
           <footer className="mt-6 border-t border-slate-300 pt-2 text-center text-[7px]">
-            Generado con Medoxigas Contabilidad · Página 1 de 1
+            Generado con OXYMAT Ferretería · Página 1 de 1
           </footer>
         </article>
       </div>

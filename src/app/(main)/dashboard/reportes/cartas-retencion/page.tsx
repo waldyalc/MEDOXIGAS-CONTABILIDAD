@@ -53,7 +53,7 @@ function Carta({
       <CardContent className="p-8">
         <article className="flex flex-col gap-6 text-sm text-slate-800">
           <header className="flex flex-col gap-1 border-b pb-4">
-            <p className="text-base font-semibold">{empresa?.nombre ?? "MEDOXIGAS ALC, SRL"}</p>
+            <p className="text-base font-semibold">{empresa?.nombre ?? "OXYMAT, SRL"}</p>
             {empresa?.rnc ? <p>RNC: {empresa.rnc}</p> : null}
             {empresa?.direccion ? <p>{empresa.direccion}</p> : null}
             {empresa?.telefono || empresa?.correo ? (

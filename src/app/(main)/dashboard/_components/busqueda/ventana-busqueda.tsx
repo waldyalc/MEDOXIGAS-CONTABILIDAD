@@ -700,7 +700,7 @@ export function VentanaBusqueda({ abierto, onCambiarApertura, rol = null }: Prop
           onKeyDown={alTeclar}
           className="flex-col gap-0 rounded-t-2xl p-0 pb-[env(safe-area-inset-bottom)] data-[side=bottom]:h-[92dvh]"
         >
-          <SheetTitle className="sr-only">Buscar en Medoxigas Contabilidad</SheetTitle>
+          <SheetTitle className="sr-only">Buscar en OXYMAT Ferretería</SheetTitle>
           <div className="bg-muted mx-auto mt-2 h-1 w-9 shrink-0 rounded-full" aria-hidden="true" />
           <div className="border-border flex items-center gap-2 border-b p-3 dark:border-white/10">
             <div className="min-w-0 flex-1">{cabecera}</div>
@@ -741,7 +741,7 @@ export function VentanaBusqueda({ abierto, onCambiarApertura, rol = null }: Prop
               : "h-[min(620px,calc(100dvh_-_32px))] w-[min(660px,calc(100vw_-_32px))]",
           )}
         >
-          <DialogTitle className="sr-only">Buscar en Medoxigas Contabilidad</DialogTitle>
+          <DialogTitle className="sr-only">Buscar en OXYMAT Ferretería</DialogTitle>
           <DialogDescription className="sr-only">
             Busca facturas, clientes, NCF, montos o navega a módulos y reportes.
           </DialogDescription>
@@ -792,7 +792,7 @@ function CabeceraBusqueda({
         value={texto}
         onChange={(evento) => onCambiarTexto(evento.target.value)}
         placeholder={placeholder}
-        aria-label="Buscar en Medoxigas Contabilidad"
+        aria-label="Buscar en OXYMAT Ferretería"
         role="combobox"
         aria-expanded="true"
         aria-controls="resultados-busqueda"

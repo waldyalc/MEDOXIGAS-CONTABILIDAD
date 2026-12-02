@@ -22,7 +22,7 @@ const CELDA = "px-[5pt] py-[2.5pt] align-top";
 const CELDA_MONTO = "px-[5pt] py-[2.5pt] align-top text-right whitespace-nowrap tabular-nums";
 
 function nombreEmpresa(empresa: Empresa | null): string {
-  return empresa?.nombre?.trim() || "MEDOXIGAS ALC, SRL";
+  return empresa?.nombre?.trim() || "OXYMAT, SRL";
 }
 
 function etiquetaMetodo(metodo: Empleado["metodo_pago"]): string {
@@ -33,7 +33,7 @@ function etiquetaMetodo(metodo: Empleado["metodo_pago"]): string {
 
 export function ColillaPapel({ empresa, periodo, empleado, recibo, asientoCodigo }: Props) {
   const nombre = nombreEmpresa(empresa);
-  const logo = empresa?.logo_url?.trim() || "/marca/logo-medoxigas.png";
+  const logo = empresa?.logo_url?.trim() || "/marca/logo-oxymat.png";
   const ingresos = recibo.lineas.filter((linea) => linea.clase === "ingreso");
   const deducciones = recibo.lineas.filter((linea) => linea.clase === "deduccion");
 
@@ -134,7 +134,7 @@ export function ColillaPapel({ empresa, periodo, empleado, recibo, asientoCodigo
       </section>
 
       <footer className="mt-[16pt]">
-        <p className="text-center text-[6pt]">Generado con Medoxigas Contabilidad</p>
+        <p className="text-center text-[6pt]">Generado con OXYMAT Ferretería</p>
         <p className="mt-[4pt] text-[8pt]">Página 1 de 1</p>
       </footer>
     </article>

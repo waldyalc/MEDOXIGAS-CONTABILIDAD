@@ -288,8 +288,8 @@ function ResumenFactura({
 }
 
 function EncabezadoDocumento({ empresa, numeroDocumento }: { empresa: Empresa | null; numeroDocumento: string }) {
-  const nombreEmpresa = empresa?.nombre?.trim() || "MEDOXIGAS ALC, SRL";
-  const logo = empresa?.logo_url?.trim() || "/marca/logo-medoxigas.png";
+  const nombreEmpresa = empresa?.nombre?.trim() || "OXYMAT, SRL";
+  const logo = empresa?.logo_url?.trim() || "/marca/logo-oxymat.png";
 
   return (
     <header className="mb-[30px] flex flex-col gap-4 py-3 md:flex-row md:items-center md:justify-between md:gap-2 md:py-0">

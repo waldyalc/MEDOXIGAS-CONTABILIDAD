@@ -15,7 +15,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: APP_CONFIG.meta.title,
   description: APP_CONFIG.meta.description,
-  appleWebApp: { title: "Medoxigas", capable: true },
+  appleWebApp: { title: "OXYMAT Ferretería", capable: true },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {

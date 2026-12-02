@@ -19,7 +19,6 @@ import {
   PinOff,
   RotateCcw,
   Settings,
-  Store,
   Users,
 } from "@/components/icons";
 import { Button } from "@/components/ui/button";
@@ -90,7 +89,8 @@ export function MenuPos({ empresa, terminales, terminal, turno, usuario }: MenuP
   const [movilAbierto, setMovilAbierto] = useState(false);
 
   const expandido = fijado || sobre || focoDentro;
-  const nombre = empresa.nombre?.trim() || "Punto de venta";
+  const nombre = empresa.nombre?.trim() || "OXYMAT, SRL";
+  const logo = empresa.logo_url?.trim() || "/marca/logo-oxymat.png";
 
   return (
     <>
@@ -105,12 +105,12 @@ export function MenuPos({ empresa, terminales, terminal, turno, usuario }: MenuP
         >
           <Menu className="size-5" aria-hidden="true" />
         </Button>
-        {empresa.logo_url ? (
-          // biome-ignore lint/performance/noImgElement: logo configurable de la empresa
-          <img src={empresa.logo_url} alt={nombre} className="size-8 shrink-0 rounded object-contain" />
-        ) : (
-          <Store className="text-pos-primario size-6 shrink-0" aria-hidden="true" />
-        )}
+        {/* biome-ignore lint/performance/noImgElement: logo configurable de la empresa */}
+        <img
+          src={logo}
+          alt={nombre}
+          className="h-8 w-auto max-w-[96px] shrink-0 rounded bg-white object-contain p-0.5"
+        />
         <span className="min-w-0 flex-1 truncate text-sm font-semibold" title={nombre}>
           {nombre}
         </span>
@@ -198,7 +198,8 @@ function ContenidoMenuPos({
   const pathname = usePathname();
   const spa = usePosSpaOpcional();
   const rutaActiva = spa?.rutaActiva ?? pathname;
-  const nombre = empresa.nombre?.trim() || "Punto de venta";
+  const nombre = empresa.nombre?.trim() || "OXYMAT, SRL";
+  const logo = empresa.logo_url?.trim() || "/marca/logo-oxymat.png";
 
   return (
     <>
@@ -208,12 +209,15 @@ function ContenidoMenuPos({
           expandido ? "px-3" : "justify-center px-0",
         )}
       >
-        {empresa.logo_url ? (
-          // biome-ignore lint/performance/noImgElement: logo configurable de la empresa
-          <img src={empresa.logo_url} alt={nombre} className="size-8 shrink-0 rounded object-contain" />
-        ) : (
-          <Store className="text-pos-primario size-6 shrink-0" aria-hidden="true" />
-        )}
+        {/* biome-ignore lint/performance/noImgElement: logo configurable de la empresa */}
+        <img
+          src={logo}
+          alt={nombre}
+          className={cn(
+            "shrink-0 rounded bg-white object-contain p-0.5",
+            expandido ? "h-8 w-auto max-w-[96px]" : "size-8",
+          )}
+        />
         <span className={cn("min-w-0 flex-1 truncate text-sm font-semibold", !expandido && "hidden")} title={nombre}>
           {nombre}
         </span>

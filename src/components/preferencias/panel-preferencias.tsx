@@ -113,7 +113,7 @@ export function PanelPreferencias({ open, onOpenChange }: PanelPreferenciasProps
       <SheetContent side="right" className="w-full gap-0 sm:max-w-[380px]">
         <SheetHeader className="border-border border-b">
           <SheetTitle>Preferencias</SheetTitle>
-          <SheetDescription>Elige cómo se ve Medoxigas Contabilidad. Se guarda en este navegador.</SheetDescription>
+          <SheetDescription>Elige cómo se ve OXYMAT Ferretería. Se guarda en este navegador.</SheetDescription>
         </SheetHeader>
 
         <div className="flex flex-1 flex-col gap-6 overflow-y-auto px-4 py-4">
