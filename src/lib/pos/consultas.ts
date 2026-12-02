@@ -1,6 +1,7 @@
 import { cache } from "react";
 
 import { mensajeErrorRpc } from "@/lib/facturacion/errores";
+import type { ContactoResumen } from "@/lib/facturacion/tipos";
 import { buscarProductoPorCodigoBarra, listarCatalogoPos } from "@/lib/inventario/ferreteria/consultas";
 import { decimal, textoONulo } from "@/lib/inventario/ferreteria/mapeo";
 import { numeroDocumento, patronIlike } from "@/lib/listas/busqueda";
@@ -128,6 +129,28 @@ export const getConsumidorFinalId = cache(async (): Promise<string | null> => {
   if (error || !data) return null;
   return normalizarRnc(data.rnc_cedula) === RNC_CONSUMIDOR_FINAL ? data.id : null;
 });
+
+export async function getContactosClientesPOSPorIds(
+  entrada: readonly (string | null | undefined)[],
+): Promise<ContactoResumen[]> {
+  const ids = [
+    ...new Set(entrada.filter((id): id is string => typeof id === "string" && idSchema.safeParse(id).success)),
+  ];
+  if (ids.length === 0) return [];
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("contactos")
+    .select("id, nombre, rnc_cedula, direccion, telefono, lista_precio_id")
+    .eq("activo", true)
+    .in("tipo", ["cliente", "ambos"])
+    .in("id", ids)
+    .order("nombre")
+    .returns<ContactoResumen[]>();
+
+  if (error) throw new ErrorPOS(mensajeErrorRpc(error), error.code);
+  return data ?? [];
+}
 
 /** Turno abierto de la terminal; `null` si no hay. El índice único garantiza uno solo. */
 export async function getTurnoAbierto(terminalId: string): Promise<TurnoPOS | null> {

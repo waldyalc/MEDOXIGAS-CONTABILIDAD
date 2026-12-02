@@ -2,12 +2,12 @@ import { redirect } from "next/navigation";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { getContactosClientes, getEmpresa, getListasPrecios } from "@/lib/facturacion/consultas";
+import { getEmpresa, getListasPrecios } from "@/lib/facturacion/consultas";
 import { getImpuestosActivos } from "@/lib/impuestos/consultas";
 import { listarCategorias } from "@/lib/inventario/consultas";
 import { getNumeraciones } from "@/lib/numeraciones/consultas";
 import { getPlantillaImpresion } from "@/lib/plantillas-impresion/consultas";
-import { getConsumidorFinalId, getProductosPOS } from "@/lib/pos/consultas";
+import { getConsumidorFinalId, getContactosClientesPOSPorIds, getProductosPOS } from "@/lib/pos/consultas";
 import { getVendedoresActivos } from "@/lib/vendedores/consultas";
 
 import { getContextoPOS, getCuentasPOS } from "./_components/servidor";
@@ -21,6 +21,10 @@ export default async function Page() {
   if (!contexto.terminal) return null;
 
   const terminal = contexto.terminal;
+  const consumidorFinalIdPromesa = getConsumidorFinalId();
+  const contactosPromesa = consumidorFinalIdPromesa.then((consumidorFinalId) =>
+    getContactosClientesPOSPorIds([consumidorFinalId, terminal.contacto_defecto_id]),
+  );
   const [
     empresa,
     productos,
@@ -36,17 +40,22 @@ export default async function Page() {
     consumidorFinalId,
   ] = await Promise.all([
     getEmpresa(),
-    getProductosPOS({ terminal_id: terminal.id, limit: 50, offset: 0 }),
+    getProductosPOS({
+      almacen_id: terminal.almacen_id,
+      lista_precio_id: terminal.lista_precio_defecto_id ?? undefined,
+      limit: 50,
+      offset: 0,
+    }),
     listarCategorias(),
     getImpuestosActivos(),
     getNumeraciones(),
     getListasPrecios(),
     getVendedoresActivos(),
-    getContactosClientes(),
+    contactosPromesa,
     getCuentasPOS(),
     getPlantillaImpresion("factura"),
     getPlantillaImpresion("cotizacion"),
-    getConsumidorFinalId(),
+    consumidorFinalIdPromesa,
   ]);
 
   const numeracionesVenta = numeraciones.filter(
