@@ -244,6 +244,18 @@ describe("armarTicketFactura", () => {
     expect(valor(ticket.totales, "Total")).toBe("RD$236.00");
   });
 
+  test("una venta POS conserva el vendedor cuando existe y la plantilla lo permite", () => {
+    const venta = { ...ventaEjemplo(), vendedor: { id: "v-1", nombre: "Ana" } };
+
+    expect(armarTicketFactura(venta).encabezado.lineas).toContain("Vendedor: Ana");
+    expect(armarTicketFactura(venta, plantilla({ mostrar_vendedor: false })).encabezado.lineas).not.toContain(
+      "Vendedor: Ana",
+    );
+    expect(armarTicketFactura(ventaEjemplo()).encabezado.lineas.some((linea) => linea.startsWith("Vendedor:"))).toBe(
+      false,
+    );
+  });
+
   test("una venta a crédito muestra pagado, crédito y saldo", () => {
     const venta = ventaEjemplo();
     const credito: VentaPOSResultado = {
