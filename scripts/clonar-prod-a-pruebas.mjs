@@ -871,44 +871,64 @@ async function aplicarCandados() {
   }
 }
 
-function valorApiKey(key) {
-  return key?.api_key ?? key?.value ?? null;
-}
-
-async function obtenerAnonKey(project) {
-  const data = await managementRequest({
-    method: "GET",
-    ref: project.ref,
-    ruta: "/api-keys",
-    token: project.token,
-  });
-  const keys = normalizarRows(data);
-  const anon =
-    keys.find((key) => key.name === "anon" && valorApiKey(key)) ??
-    keys.find((key) => key.type === "publishable" && valorApiKey(key));
-  const valor = valorApiKey(anon);
-  if (!valor) {
-    fallar(`no se encontró la llave pública anon/publishable para ${project.ref}`);
-  }
-  return valor;
-}
-
 function leerCredencialesStorageAuth() {
-  const envAuth = parseEnvFile(authEnvFile);
+  const envAuth = existsSync(authEnvFile) ? parseEnvFile(authEnvFile) : {};
   const email = valorObligatorio(
-    process.env.ZZTEST_USER ?? primerValor(envAuth, ["ZZTEST_USER"]),
-    `falta ZZTEST_USER en ${authEnvFile} (requerido para sincronizar Storage vía RLS sin llaves privilegiadas)`,
+    process.env.STORAGE_ADMIN_USER ??
+      process.env.ZZTEST_ADMIN_USER ??
+      process.env.ZZTEST_USER ??
+      primerValor(envAuth, ["STORAGE_ADMIN_USER", "ZZTEST_ADMIN_USER", "ZZTEST_USER"]),
+    `falta usuario para Storage (STORAGE_ADMIN_USER/ZZTEST_USER en entorno o ${authEnvFile}); o usa --sin-storage`,
   );
   const password = valorObligatorio(
-    process.env.ZZTEST_PASS ?? primerValor(envAuth, ["ZZTEST_PASS"]),
-    `falta ZZTEST_PASS en ${authEnvFile} (requerido para sincronizar Storage vía RLS sin llaves privilegiadas)`,
+    process.env.STORAGE_ADMIN_PASS ??
+      process.env.ZZTEST_ADMIN_PASS ??
+      process.env.ZZTEST_PASS ??
+      primerValor(envAuth, ["STORAGE_ADMIN_PASS", "ZZTEST_ADMIN_PASS", "ZZTEST_PASS"]),
+    `falta clave para Storage (STORAGE_ADMIN_PASS/ZZTEST_PASS en entorno o ${authEnvFile}); o usa --sin-storage`,
   );
   registrarSecreto(password);
   return { email, password };
 }
 
+async function obtenerRolUsuarioStorage(project, email) {
+  const rows = await queryProject(
+    project,
+    `select p.rol
+     from auth.users u
+     join public.perfiles p on p.id = u.id
+     where lower(u.email) = lower(${sqlLiteral(email)})
+     limit 1`,
+    "verificar rol de usuario para Storage",
+  );
+  return rows[0]?.rol ? String(rows[0].rol) : null;
+}
+
+function validarRolParaBuckets(rol, bucketsPendientes) {
+  for (const bucket of bucketsPendientes) {
+    if (bucket === "logos" && rol !== "admin") {
+      fallar(
+        `preflight Storage: el usuario tiene rol '${rol ?? "ninguno"}', pero subir al bucket 'logos' exige rol 'admin' (define STORAGE_ADMIN_USER/STORAGE_ADMIN_PASS o usa --sin-storage)`,
+      );
+    }
+    if ((bucket === "productos" || bucket === "documentos") && rol !== "admin" && rol !== "contador") {
+      fallar(
+        `preflight Storage: el usuario tiene rol '${rol ?? "ninguno"}', pero subir al bucket '${bucket}' exige rol 'admin' o 'contador'`,
+      );
+    }
+    if (bucket !== "logos" && bucket !== "productos" && bucket !== "documentos" && rol !== "admin") {
+      fallar(
+        `preflight Storage: el usuario tiene rol '${rol ?? "ninguno"}', pero subir al bucket '${bucket}' exige rol 'admin'`,
+      );
+    }
+  }
+}
+
 async function obtenerSesionStorage(project, credenciales) {
-  const anonKey = await obtenerAnonKey(project);
+  const anonKey = valorObligatorio(
+    project.anonKey,
+    `falta llave pública anon (${project.readOnly ? "SUPABASE_PROD_ANON_KEY en /root/.supabase.env" : "SUPABASE_PRUEBAS_ANON_KEY en /root/.supabase-pruebas.env"}) para sincronizar Storage`,
+  );
   let respuesta;
   try {
     respuesta = await fetch(`https://${project.ref}.supabase.co/auth/v1/token?grant_type=password`, {
@@ -1135,32 +1155,55 @@ async function mapLimit(items, limite, worker) {
   return errores;
 }
 
-async function sincronizarStorage() {
-  const prodBuckets = await listarBuckets(prod);
-  await asegurarBuckets(prodBuckets);
-
-  const [objetosProd, objetosDestino] = await Promise.all([listarObjetosStorage(prod), listarObjetosStorage(destino)]);
+async function preflightStorage() {
+  const [prodBuckets, objetosProd, objetosDestino] = await Promise.all([
+    listarBuckets(prod),
+    listarObjetosStorage(prod),
+    listarObjetosStorage(destino),
+  ]);
   const clavesDestino = new Set(objetosDestino.map(claveObjeto));
-  const pendientes = objetosProd.filter(
-    (objeto) => objeto.bucket_id === "logos" || !clavesDestino.has(claveObjeto(objeto)),
-  );
+  const pendientes = objetosProd.filter((objeto) => !clavesDestino.has(claveObjeto(objeto)));
   const omitidos = objetosProd.length - pendientes.length;
   if (pendientes.length === 0) {
-    escribir(`Paso 5: storage al día (${omitidos} objetos ya presentes en destino)`);
+    escribir(`Preflight Storage: sin objetos pendientes (${omitidos} ya presentes en destino)`);
+    return { credenciales: null, omitidos, pendientes, prodBuckets, prodSesion: null };
+  }
+
+  valorObligatorio(
+    prod.anonKey,
+    `preflight Storage: falta SUPABASE_PROD_ANON_KEY en ${prodEnvFile} (llave pública leída desde archivo env)`,
+  );
+  valorObligatorio(
+    destino.anonKey,
+    `preflight Storage: falta SUPABASE_PRUEBAS_ANON_KEY en ${testEnvFile} (llave pública leída desde archivo env)`,
+  );
+  const credenciales = leerCredencialesStorageAuth();
+  const bucketsPendientes = new Set(pendientes.map((objeto) => String(objeto.bucket_id)));
+  const rol = await obtenerRolUsuarioStorage(prod, credenciales.email);
+  validarRolParaBuckets(rol, bucketsPendientes);
+  const prodSesion = await obtenerSesionStorage(prod, credenciales);
+  escribir(
+    `Preflight Storage OK: ${pendientes.length} pendientes (${[...bucketsPendientes].join(", ")}), rol '${rol}' autorizado`,
+  );
+  return { credenciales, omitidos, pendientes, prodBuckets, prodSesion };
+}
+
+async function sincronizarStorage(planStorage) {
+  await asegurarBuckets(planStorage.prodBuckets);
+  if (planStorage.pendientes.length === 0) {
+    escribir(`Paso 5: storage al día (${planStorage.omitidos} objetos ya presentes en destino)`);
     return;
   }
 
-  const credenciales = leerCredencialesStorageAuth();
-  const [prodSesion, testSesion] = await Promise.all([
-    obtenerSesionStorage(prod, credenciales),
-    obtenerSesionStorage(destino, credenciales),
-  ]);
+  const testSesion = await obtenerSesionStorage(destino, planStorage.credenciales);
 
-  escribir(`Paso 5: copiando ${pendientes.length} objetos de storage vía RLS (${omitidos} ya existentes omitidos)`);
-  const errores = await mapLimit(pendientes, CONCURRENCIA_STORAGE, async (objeto) => {
+  escribir(
+    `Paso 5: copiando ${planStorage.pendientes.length} objetos de storage vía RLS (${planStorage.omitidos} ya existentes omitidos)`,
+  );
+  const errores = await mapLimit(planStorage.pendientes, CONCURRENCIA_STORAGE, async (objeto) => {
     await copiarObjetoConReintentos({
       objeto,
-      prodSesion,
+      prodSesion: planStorage.prodSesion,
       testSesion,
       upsert: objeto.bucket_id === "logos",
     });
@@ -1171,7 +1214,9 @@ async function sincronizarStorage() {
       `fallaron ${errores.length} objetos de storage (${ejemplo.item?.bucket_id}/${ejemplo.item?.name}): ${sanitizar(ejemplo.message)}`,
     );
   }
-  escribir(`Paso 5: storage sincronizado (${pendientes.length} copiados, ${omitidos} ya presentes)`);
+  escribir(
+    `Paso 5: storage sincronizado (${planStorage.pendientes.length} copiados, ${planStorage.omitidos} ya presentes)`,
+  );
 }
 
 function formatearFila(columnas, anchos) {
@@ -1236,13 +1281,14 @@ async function main() {
   }
 
   const estado = await prepararEsquema();
+  const planStorage = args.sinStorage ? null : await preflightStorage();
   await limpiarDestino();
   await copiarAuth();
   await copiarPublic(estado);
   await sincronizarSecuencias();
   await aplicarCandados();
-  if (!args.sinStorage) {
-    await sincronizarStorage();
+  if (planStorage) {
+    await sincronizarStorage(planStorage);
   } else {
     escribir("Paso 5: omitido por --sin-storage");
   }
@@ -1299,12 +1345,19 @@ try {
       "POSTGRES_PASSWORD",
     ]);
 
+    const prodAnonKey =
+      process.env.SUPABASE_PROD_ANON_KEY ??
+      primerValor(prodEnv, ["SUPABASE_PROD_ANON_KEY", "NEXT_PUBLIC_SUPABASE_ANON_KEY"]);
+    const testAnonKey =
+      process.env.SUPABASE_PRUEBAS_ANON_KEY ??
+      primerValor(testEnv, ["SUPABASE_PRUEBAS_ANON_KEY", "NEXT_PUBLIC_SUPABASE_ANON_KEY"]);
+
     registrarSecreto(prodToken);
     registrarSecreto(testToken);
     registrarSecreto(testDbPassword);
 
-    prod = { ref: PROD_REF, readOnly: true, token: prodToken };
-    destino = { ref: TEST_REF, readOnly: false, token: testToken };
+    prod = { anonKey: prodAnonKey, readOnly: true, ref: PROD_REF, token: prodToken };
+    destino = { anonKey: testAnonKey, readOnly: false, ref: TEST_REF, token: testToken };
     psqlDisponible = comandoDisponible("psql");
     usarPsqlDestino = Boolean(testDbPassword) && psqlDisponible;
     conninfoDestino = `host=db.${TEST_REF}.supabase.co port=5432 dbname=postgres user=postgres sslmode=require`;
