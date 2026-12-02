@@ -835,6 +835,22 @@ async function sincronizarSecuencias() {
 }
 
 async function aplicarCandados() {
+  await ejecutarDestino(
+    `do $$
+     begin
+       if exists (
+         select 1
+         from pg_proc p
+         join pg_namespace n on n.oid = p.pronamespace
+         where n.nspname = 'public' and p.proname = '_reconstruir_saldos_precalculados'
+       ) then
+         perform public._reconstruir_saldos_precalculados();
+       end if;
+     end $$;`,
+    "reconstruir saldos precalculados en destino",
+  );
+  escribir("Paso 4: saldos precalculados reconstruidos (si la función existe)");
+
   if (await tableExists(destino, "public", "ecf_config")) {
     await ejecutarDestino("update public.ecf_config set activo = false;", "apagar ecf_config en destino");
     escribir("Paso 4: ecf_config.activo = false aplicado en destino");
