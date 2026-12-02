@@ -7,6 +7,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.createClient }));
 const {
   ErrorPOS,
   buscarProductoPorCodigo,
+  getContactosClientesPOSPorIds,
   getCotizacionesAbiertas,
   getHistorialPOS,
   getPagosPOS,
@@ -129,6 +130,41 @@ describe("getTerminal", () => {
     expect(terminal?.lista_precio_defecto_id).toBe(LISTA);
 
     await expect(getTerminal(ID_TERMINAL)).resolves.toBeNull();
+  });
+});
+
+describe("getContactosClientesPOSPorIds", () => {
+  test("lee solo los ids válidos y activos, sin duplicar la consulta", async () => {
+    const consulta = cadena({
+      data: [
+        {
+          id: ID_CONTACTO,
+          nombre: "Consumidor Final",
+          rnc_cedula: "00000000000",
+          direccion: null,
+          telefono: null,
+          lista_precio_id: null,
+        },
+      ],
+      error: null,
+    });
+    const from = vi.fn(() => consulta);
+    mocks.createClient.mockResolvedValue({ from });
+
+    const contactos = await getContactosClientesPOSPorIds([ID_CONTACTO, ID_CONTACTO, null, "no-es-uuid"]);
+
+    expect(from).toHaveBeenCalledWith("contactos");
+    expect(consulta.select).toHaveBeenCalledWith("id, nombre, rnc_cedula, direccion, telefono, lista_precio_id");
+    expect(consulta.eq).toHaveBeenCalledWith("activo", true);
+    expect(consulta.in).toHaveBeenCalledWith("tipo", ["cliente", "ambos"]);
+    expect(consulta.in).toHaveBeenCalledWith("id", [ID_CONTACTO]);
+    expect(contactos).toHaveLength(1);
+    expect(contactos[0]?.nombre).toBe("Consumidor Final");
+  });
+
+  test("sin ids válidos no llega a la base", async () => {
+    await expect(getContactosClientesPOSPorIds([null, undefined, "x"])).resolves.toEqual([]);
+    expect(mocks.createClient).not.toHaveBeenCalled();
   });
 });
 
@@ -516,6 +552,23 @@ describe("getProductosPOS", () => {
     });
     expect(productos.map((producto) => producto.nombre)).toEqual(["Abrazadera", "Alambre"]);
     expect(productos[1]?.precio).toBe("100");
+  });
+
+  test("con almacén y lista explícitos no vuelve a leer la terminal", async () => {
+    const from = vi.fn(() => cadena({ data: filaTerminal, error: null }));
+    const rpc = vi.fn().mockResolvedValue({ data: [], error: null });
+    mocks.createClient.mockResolvedValue({ from, rpc });
+
+    await getProductosPOS({ almacen_id: ALMACEN, lista_precio_id: LISTA, limit: 50, offset: 0 });
+
+    expect(from).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledWith("pos_catalogo_productos", {
+      p_solo_favoritos: false,
+      p_limit: 50,
+      p_offset: 0,
+      p_almacen_id: ALMACEN,
+      p_lista_precio_id: LISTA,
+    });
   });
 
   test("un filtro inválido no llega a la base", async () => {
