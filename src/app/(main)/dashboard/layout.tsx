@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import { cn } from "cn";
 
 import { AppSidebar, BotonMenuMovil } from "@/app/(main)/dashboard/_components/sidebar/app-sidebar";
+import { BannerPruebas } from "@/components/entorno/banner-pruebas";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { getPerfil } from "@/lib/auth/rol";
 import { getEmpresa } from "@/lib/facturacion/consultas";
@@ -35,6 +36,7 @@ export default async function Layout({ children }: Readonly<{ children: ReactNod
           "min-w-0 overflow-x-clip",
         )}
       >
+        <BannerPruebas />
         <header
           className={cn(
             "border-border bg-card dark:bg-background flex h-[70px] shrink-0 items-center gap-2 border-b transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-[70px] print:hidden",

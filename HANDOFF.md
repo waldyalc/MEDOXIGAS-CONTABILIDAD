@@ -8,10 +8,20 @@
 ## Estado del repo y entornos (02-12-2026)
 
 - **Repositorio activo:** `waldyalc/OXYMAT-FERRETERIA-ERP` (respaldo privado en `waldyalc/MEDOXIGAS-CONTABILIDAD-BACKUP` hasta `3dd86d2`).
-- **Producción Vercel (`main`):** `https://ferreteria.medoxigas.com` (y `https://medoxigas-contabilidad.vercel.app`). Aún en `3dd86d2` — **nada sube a `main` sin auditoría pre-`main` (`Gemini 4 Neon High`) + OK explícito de Waldy**.
-- **Preview único del VPS (`develop`):** `https://medoxigas-agentes.tail25e53a.ts.net` (`medoxigas-preview.service`, puerto `3010`, `/root/OXYMAT-FERRETERIA-ERP`). Reconstruido y verificado `HTTP 200` tras Olas 1 y 2.
-- **Supabase producción (`ljfdhrnvlsfaweuvnqxz`):** CLI actualizado a **v3.5.0**, token permanente renovado en `/root/.supabase.env` (`chmod 600`; **nunca** pedir token por chat ni usar el de `/root/NEXO-CONTABLE/.env.local`). Migraciones al día hasta `20261202142419_pos_apertura_traslado_turno.sql` y `src/lib/supabase/types.ts` sincronizado.
+- **Producción (`main` / Vercel):** `https://ferreteria.medoxigas.com` (y `https://medoxigas-contabilidad.vercel.app`) con Supabase **`MEDOXIGAS-CONTABILIDAD`** (`ljfdhrnvlsfaweuvnqxz`, `ca-central-1`). Aún en `3dd86d2` — **nada sube a `main` sin auditoría pre-`main` (`Gemini 4 Neon High`) + OK explícito de Waldy**. Migraciones de producción al día hasta `20261202142419_pos_apertura_traslado_turno.sql` y `src/lib/supabase/types.ts` sincronizado.
+- **Pruebas / preview único del VPS (`develop`):** `https://medoxigas-agentes.tail25e53a.ts.net` (`medoxigas-preview.service`, puerto `3010`, `/root/OXYMAT-FERRETERIA-ERP`) con Supabase **`OXYMAT-PRUEBAS`** (`xjwxnuwrjwymufvijbeg`, `us-east-1`, organización `Nexo Contable` autorizada por Waldy). Todo desarrollo, POS, capturas y migraciones de `develop` van solo contra este proyecto.
+- **Re-clonado Producción → Pruebas:** `node scripts/clonar-prod-a-pruebas.mjs --confirm` (lee producción en modo solo lectura y escribe solo en `xjwxnuwrjwymufvijbeg`). Credenciales CLI separadas: `/root/.supabase-pruebas.env` para pruebas y `/root/.supabase.env` para producción (`chmod 600`; **nunca** pedir token por chat, commitearlas ni usar `/root/NEXO-CONTABLE/.env.local` ni el proyecto `qadkuyyysjwtbxbzgimn`). CLI Supabase **v3.5.0**.
 - **Variables receptoras OXYMAT en Vercel Production:** configuradas como secretos de plataforma tras `ERR-015`. Nunca imprimir ni copiar valores.
+
+## Bloque activo cerrado en `develop` (02-12-2026 — Optimización de rendimiento)
+
+- **HEAD `develop`:** `575a5b9` (29 commits adelante de `origin/develop`; sin push). Olas 1 y 2 del plan `docs/planes/2026-12-02-optimizacion-rendimiento-erp.md` integradas con Verifier `[accepted]`.
+- **Ola 1:** saldos precalculados (`cuenta_saldos`/mensuales, triggers y backfill), RPCs Bancos y paginación real de servidor en ficha de banco.
+- **Ola 2:** widgets de Inicio por RPC, Torre de Inventario agregada en SQL y POS con SSR ligero (1–2 contactos) + sincronización de clientes en segundo plano preservando IndexedDB/offline.
+- **Validación integrada:** `typecheck` rc=0, `check` rc=0 (171 warnings preexistentes), `test` 2353 passed/3 skipped, `build` rc=0. pgTAP nuevas verdes: `saldos_precalculados` 58/58, `perf_inicio_widgets` 24/24, `perf_inventario_torre` 16/16. La suite pgTAP completa sigue fallando solo por baseline preexistente `kardex_recosteo_test.sql` tests 41/56/60, reproducido en base.
+- **Preview:** reiniciado y HTTP 200. Capturas finales claro/oscuro/móvil sin errores en `/root/referencias/capturas-terminadas/2026-12-02-perf-ola2-final/` para `/dashboard`, `/dashboard/inventario`, `/pos` y `/dashboard/bancos`.
+- **Migraciones:** aplicadas y registradas solo en `OXYMAT-PRUEBAS`: `20261202185443`, `20261202205717`, `20261202205718`. Verificación solo lectura en producción: ninguna de esas 3 migraciones ni las 5 RPCs nuevas existe/registrada allí. Producción requiere auditoría pre-`main` + OK explícito de Waldy antes de aplicar/push.
+- **Medición preview actual (3 pasadas, mediana, 02-12-2026):** HTML/DOM listo — Bancos lista 174/423 ms, ficha banco 110/590 ms, Inicio 77/348 ms, Inventario 105/736 ms, POS 8/130 ms. Referencia: medición local al preview OXYMAT-PRUEBAS, no sustituye la comparativa final antes/después en producción. Venta POS offline interactiva completa `not measured`; posible hydration mismatch preexistente en `/dashboard/bancos` (`TextoTruncado`/`Tooltip`) fuera de ownership.
 
 ## Bloque cerrado hoy (02-12-2026 — Olas 1 y 2 en `develop`)
 

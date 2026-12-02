@@ -1156,6 +1156,78 @@ export type Database = {
           },
         ]
       }
+      cuenta_saldos: {
+        Row: {
+          actualizado_en: string
+          creditos: number
+          cuenta_id: string
+          debitos: number
+          movimientos: number
+        }
+        ComputedFields: never
+        Insert: {
+          actualizado_en?: string
+          creditos?: number
+          cuenta_id: string
+          debitos?: number
+          movimientos?: number
+        }
+        Update: {
+          actualizado_en?: string
+          creditos?: number
+          cuenta_id?: string
+          debitos?: number
+          movimientos?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cuenta_saldos_cuenta_id_fkey"
+            columns: ["cuenta_id"]
+            isOneToOne: true
+            referencedRelation: "cuentas"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cuenta_saldos_mensuales: {
+        Row: {
+          actualizado_en: string
+          creditos: number
+          cuenta_id: string
+          debitos: number
+          es_transferencia: boolean
+          mes: string
+          movimientos: number
+        }
+        ComputedFields: never
+        Insert: {
+          actualizado_en?: string
+          creditos?: number
+          cuenta_id: string
+          debitos?: number
+          es_transferencia?: boolean
+          mes: string
+          movimientos?: number
+        }
+        Update: {
+          actualizado_en?: string
+          creditos?: number
+          cuenta_id?: string
+          debitos?: number
+          es_transferencia?: boolean
+          mes?: string
+          movimientos?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cuenta_saldos_mensuales_cuenta_id_fkey"
+            columns: ["cuenta_id"]
+            isOneToOne: false
+            referencedRelation: "cuentas"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       cuentas: {
         Row: {
           acepta_movimientos: boolean
@@ -5603,6 +5675,7 @@ export type Database = {
         Args: { p_id: string; p_tipo: string }
         Returns: string
       }
+      _aplicar_deltas_saldos: { Args: { p_deltas: Json }; Returns: undefined }
       _aplicar_entrada_combo_inventario: {
         Args: {
           p_almacen_id: string
@@ -5950,6 +6023,10 @@ export type Database = {
         Args: { p: Json; p_almacen_id: string; p_producto_id: string }
         Returns: undefined
       }
+      _reconstruir_saldos_precalculados: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       _registrar_movimiento_inventario: {
         Args: {
           p_almacen_id: string
@@ -6070,6 +6147,45 @@ export type Database = {
         Returns: string
       }
       aplicar_conteo_inventario: { Args: { p_id: string }; Returns: string }
+      bancos_ingresos_gastos_mensual: {
+        Args: { p_hasta?: string; p_meses?: number }
+        Returns: {
+          clave: string
+          gastos: number
+          ingresos: number
+        }[]
+      }
+      bancos_movimientos_pagina: {
+        Args: {
+          p_cuenta_id: string
+          p_desde?: string
+          p_hasta?: string
+          p_limit?: number
+          p_offset?: number
+        }
+        Returns: {
+          asiento_descripcion: string
+          asiento_id: string
+          asiento_numero: number
+          contacto_id: string
+          credito: number
+          debito: number
+          descripcion: string
+          fecha: string
+          linea_id: string
+          numeracion_egreso: string
+          numeracion_ingreso: string
+          origen_id: string
+          origen_tipo: string
+          saldo_actual: number
+          saldo_corte: number
+          saldo_posterior: number
+          tiene_movimientos: boolean
+          total_entradas: number
+          total_filas: number
+          total_salidas: number
+        }[]
+      }
       borrar_adjunto: { Args: { p_id: string }; Returns: undefined }
       buscar_global: { Args: { p: Json }; Returns: Json }
       catalogo_saldos: {
@@ -6117,6 +6233,14 @@ export type Database = {
         Args: { p_desde: string; p_hasta: string }
         Returns: Json
       }
+      dashboard_top_ventas: {
+        Args: { p_desde: string; p_hasta: string }
+        Returns: Json
+      }
+      dashboard_widgets_flujo_gastos: {
+        Args: { p_desde: string; p_hasta: string }
+        Returns: Json
+      }
       depreciar_activo: {
         Args: { p_activo_id: string; p_periodo?: string }
         Returns: string
@@ -6152,6 +6276,10 @@ export type Database = {
       }
       guardar_plantilla_impresion: { Args: { p: Json }; Returns: string }
       guardar_tasa_cambio: { Args: { p: Json }; Returns: string }
+      inventario_torre_control_agregados: {
+        Args: { p_fecha_corte: string; p_fecha_desde: string }
+        Returns: Json
+      }
       listar_perfiles: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -6599,6 +6727,21 @@ export type Database = {
       }
       subir_adjunto: { Args: { p: Json }; Returns: string }
       transferir_entre_cuentas: { Args: { p: Json }; Returns: string }
+      verificar_integridad_saldos: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          alcance: string
+          creditos_precalculados: number
+          creditos_reales: number
+          cuenta_id: string
+          debitos_precalculados: number
+          debitos_reales: number
+          es_transferencia: boolean
+          mes: string
+          movimientos_precalculados: number
+          movimientos_reales: number
+        }[]
+      }
       vincular_orden_compra: {
         Args: { p_factura_proveedor_id: string; p_orden_id: string }
         Returns: string

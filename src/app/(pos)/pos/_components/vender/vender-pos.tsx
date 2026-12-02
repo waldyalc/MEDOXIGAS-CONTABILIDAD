@@ -16,7 +16,7 @@ import { toast } from "@/components/ui/toast";
 import type { ContactoResumen, Empresa } from "@/lib/facturacion/tipos";
 import type { Impuesto } from "@/lib/impuestos/tipos";
 import type { Numeracion } from "@/lib/numeraciones/tipos";
-import { crearCotizacionPOS } from "@/lib/pos/acciones";
+import { crearCotizacionPOS, obtenerContactosClientesPOS } from "@/lib/pos/acciones";
 import { conBloqueoOffline, guardarOffline, leerOffline } from "@/lib/pos/almacen-offline";
 import { cargarCatalogoCompletoOffline } from "@/lib/pos/cache-catalogo-offline";
 import {
@@ -26,6 +26,7 @@ import {
   ordenarCatalogoAlfabeticamente,
 } from "@/lib/pos/catalogo-local";
 import { type DatosContactoRapidoOffline, guardarContactoOffline } from "@/lib/pos/contactos-offline";
+import { fusionarContactosPOS } from "@/lib/pos/contactos-sync";
 import { enlaceCotizacionPOS, payloadCotizacionPOS } from "@/lib/pos/cotizaciones";
 import { filtrarFavoritosPOS } from "@/lib/pos/favoritos";
 import type { TicketPOSPayload } from "@/lib/pos/impresion";
@@ -99,6 +100,12 @@ function desdeCodigo(producto: ProductoPOSCodigo): ProductoPOS {
     disponible: producto.disponible,
     unidades: [],
   };
+}
+
+async function descargarContactosActivosPOS(): Promise<ContactoResumen[]> {
+  const resultado = await obtenerContactosClientesPOS();
+  if (!resultado.ok) throw new Error(resultado.error);
+  return resultado.data;
 }
 
 export function VenderPos({
@@ -225,10 +232,11 @@ export function VenderPos({
     favoritosSesionRef.current = leerSnapshotsFavoritos(claveCatalogo);
     setVersionSnapshotsFavoritos((actual) => actual + 1);
   }, [claveCatalogo]);
-  contactosRef.current = listaContactos;
   const estadoConexionRef = useRef(estadoConexion);
   estadoConexionRef.current = estadoConexion;
   const generacionCatalogo = useRef(0);
+  const generacionContactos = useRef(0);
+  const estadoSyncContactosRef = useRef<"inactiva" | "sincronizando" | "fallida" | "al-dia">("inactiva");
   const conexionPrevia = useRef(estadoConexion);
 
   const actualizarFavoritoEnCatalogos = useCallback((productoId: string, valor: boolean) => {
@@ -255,46 +263,76 @@ export function VenderPos({
   // Los contactos del servidor mandan; lo creado en este dispositivo y aún
   // sin refrescar se conserva.
   useEffect(() => {
-    setListaContactos((actuales) => {
-      const porId = new Map(contactos.map((contacto) => [contacto.id, contacto]));
-      for (const local of actuales) {
-        if (!porId.has(local.id)) porId.set(local.id, local);
-      }
-      return [...porId.values()];
-    });
+    const fusionados = fusionarContactosPOS(contactos, contactosRef.current);
+    contactosRef.current = fusionados;
+    setListaContactos(fusionados);
   }, [contactos]);
 
-  // Sin red, los clientes creados antes de recargar viven solo en IndexedDB.
+  // Los clientes guardados en IndexedDB se leen siempre antes de habilitar
+  // escrituras locales: el SSR ya trae solo los contactos iniciales.
   useEffect(() => {
-    if (estadoConexion !== "offline" && navigator.onLine) {
-      setContactosHidratados(true);
-      return;
-    }
     let vigente = true;
     void (async () => {
       const guardados = await leerOffline<ContactoResumen[]>("contactos", ambito).catch(() => undefined);
       if (!vigente) return;
       if (guardados?.length) {
-        setListaContactos((actuales) => {
-          const porId = new Map(actuales.map((contacto) => [contacto.id, contacto]));
-          for (const guardado of guardados) {
-            if (!porId.has(guardado.id)) porId.set(guardado.id, guardado);
-          }
-          return [...porId.values()];
-        });
+        const fusionados = fusionarContactosPOS(contactosRef.current, guardados);
+        contactosRef.current = fusionados;
+        setListaContactos(fusionados);
       }
       setContactosHidratados(true);
     })();
     return () => {
       vigente = false;
     };
-  }, [ambito, estadoConexion]);
+  }, [ambito]);
+
+  const sincronizarContactos = useCallback(() => {
+    if (estadoConexionRef.current === "offline" || !navigator.onLine) return;
+
+    const generacion = generacionContactos.current + 1;
+    generacionContactos.current = generacion;
+    estadoSyncContactosRef.current = "sincronizando";
+    marcarClientesRef.current("sincronizando");
+    const vigente = () => generacionContactos.current === generacion;
+
+    void descargarContactosActivosPOS()
+      .then((contactosServidor) => {
+        if (!vigente()) return;
+        const fusionados = fusionarContactosPOS(contactosServidor, contactosRef.current);
+        contactosRef.current = fusionados;
+        setListaContactos(fusionados);
+        estadoSyncContactosRef.current = "al-dia";
+        marcarClientesRef.current("al-dia");
+      })
+      .catch(() => {
+        if (!vigente()) return;
+        estadoSyncContactosRef.current = "fallida";
+        marcarClientesRef.current(navigator.onLine ? "error" : "pendiente");
+      });
+  }, []);
+
+  useEffect(() => {
+    sincronizarContactos();
+    return () => {
+      generacionContactos.current += 1;
+    };
+  }, [sincronizarContactos]);
+
+  useEffect(() => {
+    if (tokenRecargaCache === 0) return;
+    sincronizarContactos();
+  }, [tokenRecargaCache, sincronizarContactos]);
 
   // Escrituras locales baratas: no paginan el catálogo ni dependen del refresco.
   useEffect(() => {
     if (!contactosHidratados) return;
     void guardarOffline("contactos", ambito, listaContactos)
-      .then(() => marcarClientesRef.current("al-dia"))
+      .then(() => {
+        if (estadoSyncContactosRef.current === "inactiva" || estadoSyncContactosRef.current === "al-dia") {
+          marcarClientesRef.current("al-dia");
+        }
+      })
       .catch(() => marcarClientesRef.current("error"));
   }, [ambito, contactosHidratados, listaContactos]);
 
@@ -389,12 +427,14 @@ export function VenderPos({
     };
   }, [prepararCatalogo]);
 
-  // Al recuperar la conexión se completa el catálogo que quedó pendiente.
+  // Al recuperar la conexión se completan el catálogo y los clientes pendientes.
   useEffect(() => {
     const anterior = conexionPrevia.current;
     conexionPrevia.current = estadoConexion;
-    if (anterior === "offline" && estadoConexion !== "offline") void prepararCatalogo();
-  }, [estadoConexion, prepararCatalogo]);
+    if (anterior !== "offline" || estadoConexion === "offline") return;
+    void prepararCatalogo();
+    sincronizarContactos();
+  }, [estadoConexion, prepararCatalogo, sincronizarContactos]);
 
   // Botón manual «Sincronizar ahora» del popover superior: refresca el catálogo.
   useEffect(() => {
