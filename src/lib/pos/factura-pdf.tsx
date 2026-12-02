@@ -5,6 +5,7 @@ import { Document, Image, Page, pdf, StyleSheet, Text, View } from "@react-pdf/r
 import { tituloTipoComprobante } from "@/lib/facturacion/comprobantes";
 import { formatoCantidad, formatoMoneda } from "@/lib/facturacion/formato";
 import { formatoDia } from "@/lib/formato";
+import { COLOR_MARCA_PRIMARIO } from "@/lib/marca";
 
 import type { PagoVenta, VentaPOSResultado } from "./tipos";
 
@@ -15,6 +16,7 @@ export interface PlantillaFacturaPDF {
 }
 
 const EMPRESA_DEFECTO = "OXYMAT, S.R.L.";
+const LOGO_DEFECTO = "/marca/logo-oxymat.png";
 
 const estilos = StyleSheet.create({
   pagina: {
@@ -29,7 +31,7 @@ const estilos = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     borderBottomWidth: 1.5,
-    borderBottomColor: "#1e56c7",
+    borderBottomColor: COLOR_MARCA_PRIMARIO,
     paddingBottom: 12,
     marginBottom: 12,
   },
@@ -61,7 +63,7 @@ const estilos = StyleSheet.create({
   documentoTitulo: {
     fontSize: 13,
     fontWeight: "bold",
-    color: "#1e56c7",
+    color: COLOR_MARCA_PRIMARIO,
     textAlign: "right",
   },
   documentoLinea: {
@@ -201,10 +203,19 @@ function LineaTotales({ etiqueta, valor, negrita = false }: { etiqueta: string; 
   );
 }
 
+function resolverLogoPdf(logoUrl: string | null | undefined): string | null {
+  const limpio = texto(logoUrl);
+  if (limpio) return limpio;
+  if (typeof window !== "undefined" && /^https?:\/\//.test(window.location.origin)) {
+    return `${window.location.origin}${LOGO_DEFECTO}`;
+  }
+  return null;
+}
+
 function FacturaDocumento({ venta, plantilla }: { venta: VentaPOSResultado; plantilla?: PlantillaFacturaPDF | null }) {
   const empresa = venta.empresa;
   const nombreEmpresa = texto(empresa?.nombre) ?? EMPRESA_DEFECTO;
-  const mostrarLogo = plantilla?.mostrarLogo !== false && Boolean(texto(empresa?.logo_url));
+  const logoSrc = plantilla?.mostrarLogo !== false ? resolverLogoPdf(empresa?.logo_url) : null;
   const notas = texto(venta.factura.notas) ?? texto(plantilla?.notas);
   const terminos = texto(venta.factura.terminos) ?? texto(plantilla?.terminos);
   const pie = texto(venta.factura.pie);
@@ -219,7 +230,7 @@ function FacturaDocumento({ venta, plantilla }: { venta: VentaPOSResultado; plan
       <Page size="LETTER" style={estilos.pagina}>
         <View style={estilos.encabezado}>
           <View style={estilos.empresaBloque}>
-            {mostrarLogo && empresa?.logo_url ? <Image src={empresa.logo_url} style={estilos.logo} /> : null}
+            {logoSrc ? <Image src={logoSrc} style={estilos.logo} /> : null}
             <View>
               <Text style={estilos.empresaNombre}>{nombreEmpresa}</Text>
               {texto(empresa?.rnc) ? <Text style={estilos.empresaLinea}>RNC: {empresa?.rnc}</Text> : null}

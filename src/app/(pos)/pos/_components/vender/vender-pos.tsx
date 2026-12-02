@@ -50,6 +50,33 @@ import { PanelFactura } from "./panel-factura";
 import { useFavoritosPOS } from "./use-favoritos-pos";
 
 const TAMANO_LOTE = 50;
+const CLAVE_FAVORITOS_SNAPSHOT = "pos:favoritos-snapshots:v1";
+
+function leerSnapshotsFavoritos(): Map<string, ProductoPOS> {
+  const mapa = new Map<string, ProductoPOS>();
+  try {
+    const crudo = window.localStorage.getItem(CLAVE_FAVORITOS_SNAPSHOT);
+    if (!crudo) return mapa;
+    const datos: unknown = JSON.parse(crudo);
+    if (!Array.isArray(datos)) return mapa;
+    for (const item of datos) {
+      if (item && typeof item === "object" && typeof (item as ProductoPOS).producto_id === "string") {
+        mapa.set((item as ProductoPOS).producto_id, item as ProductoPOS);
+      }
+    }
+  } catch {
+    // Modo privado o almacenamiento no disponible.
+  }
+  return mapa;
+}
+
+function guardarSnapshotsFavoritos(mapa: Map<string, ProductoPOS>): void {
+  try {
+    window.localStorage.setItem(CLAVE_FAVORITOS_SNAPSHOT, JSON.stringify([...mapa.values()]));
+  } catch {
+    // Cuota llena o modo privado.
+  }
+}
 
 function desdeCodigo(producto: ProductoPOSCodigo): ProductoPOS {
   return {
@@ -187,7 +214,17 @@ export function VenderPos({
   const catalogoLocalRef = useRef<ProductoPOS[] | null>(null);
   catalogoLocalRef.current = catalogoLocal;
   const favoritosSesionRef = useRef(new Map<string, ProductoPOS>());
+  const [versionSnapshotsFavoritos, setVersionSnapshotsFavoritos] = useState(0);
   const contactosRef = useRef(listaContactos);
+
+  useEffect(() => {
+    const guardados = leerSnapshotsFavoritos();
+    if (guardados.size === 0) return;
+    for (const [id, producto] of guardados) {
+      if (!favoritosSesionRef.current.has(id)) favoritosSesionRef.current.set(id, producto);
+    }
+    setVersionSnapshotsFavoritos((actual) => actual + 1);
+  }, []);
   contactosRef.current = listaContactos;
   const estadoConexionRef = useRef(estadoConexion);
   estadoConexionRef.current = estadoConexion;
@@ -500,6 +537,7 @@ export function VenderPos({
 
   const catalogoFavorito = useMemo(() => {
     if (!favoritos) return catalogo;
+    void versionSnapshotsFavoritos;
 
     let fuente = catalogo;
     if (catalogoLocal === null) {
@@ -513,7 +551,7 @@ export function VenderPos({
     }
 
     return ordenarCatalogoAlfabeticamente(filtrarFavoritosPOS(fuente, favoritosLocales));
-  }, [catalogo, catalogoLocal, favoritos, favoritosLocales]);
+  }, [catalogo, catalogoLocal, favoritos, favoritosLocales, versionSnapshotsFavoritos]);
 
   const catalogoVisible = useMemo(
     () => (catalogoLocal ? catalogoFavorito.slice(0, limiteVisible) : catalogoFavorito),
@@ -584,6 +622,8 @@ export function VenderPos({
 
     if (nuevoValor) favoritosSesionRef.current.set(producto.producto_id, { ...producto, favorito_pos: true });
     else favoritosSesionRef.current.delete(producto.producto_id);
+    guardarSnapshotsFavoritos(favoritosSesionRef.current);
+    setVersionSnapshotsFavoritos((actual) => actual + 1);
 
     if (navigator.onLine && estadoConexion !== "offline") {
       void guardarFavoritoProductoPOS(producto.producto_id, nuevoValor).catch(() => undefined);
