@@ -7,12 +7,15 @@ const mocks = vi.hoisted(() => ({ createClient: vi.fn() }));
 
 vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.createClient }));
 
-const { getDatosBancos, getIngresosGastosMensual } = await import("./consultas");
+const { cargarLineasCuenta, getDatosBancos, getIngresosGastosMensual, referenciaDocumento } = await import(
+  "./consultas"
+);
+const { calcularMovimientosBanco } = await import("./movimientos");
 
 type Fila = Record<string, unknown>;
 
 interface Filtro {
-  operacion: "gte" | "neq" | "in";
+  operacion: "gte" | "neq" | "in" | "eq";
   columna: string;
   valor: unknown;
 }
@@ -52,6 +55,10 @@ function clienteFalso(filas: Record<string, Fila[]>, consultas: Consulta[], erro
           consulta.filtros.push({ operacion: "neq", columna, valor });
           return consultaFalsa;
         },
+        eq(columna: string, valor: unknown) {
+          consulta.filtros.push({ operacion: "eq", columna, valor });
+          return consultaFalsa;
+        },
         in(columna: string, valor: unknown) {
           consulta.filtros.push({ operacion: "in", columna, valor });
           return consultaFalsa;
@@ -68,7 +75,13 @@ function clienteFalso(filas: Record<string, Fila[]>, consultas: Consulta[], erro
         returns() {
           const mensaje = errores[tabla];
           if (mensaje) return Promise.resolve({ data: null, error: { message: mensaje } });
-          const todas = filas[tabla] ?? [];
+          const todas = (filas[tabla] ?? []).filter((fila) =>
+            consulta.filtros.every((item) => {
+              if (item.operacion === "eq") return fila[item.columna] === item.valor;
+              if (item.operacion === "in") return Array.isArray(item.valor) && item.valor.includes(fila[item.columna]);
+              return true;
+            }),
+          );
           const desde = consulta.desde ?? 0;
           const hasta = consulta.hasta ?? todas.length - 1;
           return Promise.resolve({ data: todas.slice(desde, hasta + 1), error: null });
@@ -206,12 +219,12 @@ describe("getIngresosGastosMensual", () => {
             { id: "asiento-diciembre", fecha: "2026-12-01" },
           ],
           asiento_lineas: [
-            { asiento_id: "asiento-noviembre", debito: 1500.5, credito: 0 },
-            { asiento_id: "asiento-noviembre", debito: 0, credito: "200.25" },
-            { asiento_id: "asiento-junio", debito: 100, credito: 0 },
-            { asiento_id: "asiento-mayo", debito: 999, credito: 0 },
-            { asiento_id: "asiento-diciembre", debito: 888, credito: 0 },
-            { asiento_id: "asiento-fantasma", debito: 777, credito: 0 },
+            { asiento_id: "asiento-noviembre", cuenta_id: "cuenta-banco", debito: 1500.5, credito: 0 },
+            { asiento_id: "asiento-noviembre", cuenta_id: "cuenta-banco", debito: 0, credito: "200.25" },
+            { asiento_id: "asiento-junio", cuenta_id: "cuenta-banco", debito: 100, credito: 0 },
+            { asiento_id: "asiento-mayo", cuenta_id: "cuenta-banco", debito: 999, credito: 0 },
+            { asiento_id: "asiento-diciembre", cuenta_id: "cuenta-banco", debito: 888, credito: 0 },
+            { asiento_id: "asiento-fantasma", cuenta_id: "cuenta-banco", debito: 777, credito: 0 },
           ],
         },
         [],
@@ -257,6 +270,98 @@ describe("getIngresosGastosMensual", () => {
     );
 
     await expect(getIngresosGastosMensual()).rejects.toThrow("boom");
+  });
+});
+
+describe("enriquecimiento de movimientos bancarios", () => {
+  test("la referencia documental prefiere NCF y cae al número con #", () => {
+    expect(referenciaDocumento("B0100000001", 15)).toBe("B0100000001");
+    expect(referenciaDocumento(null, 15)).toBe("#15");
+    expect(referenciaDocumento(null, null)).toBeNull();
+  });
+
+  test("enriquece una línea con contrapartida, contacto, facturas del pago y conciliación", async () => {
+    const asiento = {
+      id: "asiento-1",
+      numero: 41,
+      fecha: "2026-11-20",
+      descripcion: "Pago Alegra #41: PAGO DE FLETE FERRETERIA MEDINA",
+      origen_tipo: "pago_proveedor",
+      origen_id: "pago-1",
+    };
+    const filas = {
+      asientos: [asiento],
+      cuentas: [{ id: "cuenta-banco", codigo: "1102", nombre: "Banco Popular" }],
+      asiento_lineas: [
+        {
+          id: "linea-banco",
+          asiento_id: "asiento-1",
+          cuenta_id: "cuenta-banco",
+          contacto_id: null,
+          descripcion: null,
+          debito: 0,
+          credito: 100,
+          asientos: asiento,
+          contactos: null,
+          cuentas: { id: "cuenta-banco", codigo: "1102", nombre: "Banco Popular" },
+        },
+        {
+          id: "linea-flete",
+          asiento_id: "asiento-1",
+          cuenta_id: "cuenta-flete",
+          contacto_id: "contacto-1",
+          descripcion: null,
+          debito: 100,
+          credito: 0,
+          asientos: asiento,
+          contactos: { id: "contacto-1", nombre: "FEMERI SRL", rnc_cedula: "131999999" },
+          cuentas: { id: "cuenta-flete", codigo: "6108", nombre: "FLETE Y TRANSPORTE" },
+        },
+      ],
+      pagos_proveedor: [
+        {
+          id: "pago-1",
+          numero: 7,
+          estado: "activo",
+          notas: null,
+          contactos: { id: "contacto-1", nombre: "FEMERI SRL", rnc_cedula: "131999999" },
+          facturas_proveedor: null,
+          pago_proveedor_aplicaciones: [{ facturas_proveedor: { numero: 8, ncf: "B0100000050" } }],
+        },
+      ],
+      conciliaciones: [{ id: "conciliacion-1", cuenta_id: "cuenta-banco" }],
+      conciliacion_movimientos: [{ asiento_linea_id: "linea-banco", conciliacion_id: "conciliacion-1" }],
+    };
+    const falso = clienteFalso(filas, []);
+    type ClienteConsultas = Parameters<typeof cargarLineasCuenta>[0];
+
+    const lineas = await cargarLineasCuenta(falso as unknown as ClienteConsultas, "cuenta-banco");
+    const movimiento = calcularMovimientosBanco(lineas).movimientos[0];
+
+    expect(lineas).toHaveLength(1);
+    expect(lineas[0]?.contrapartidas).toHaveLength(1);
+    expect(lineas[0]?.conciliado).toBe(true);
+    expect(lineas[0]?.documento.referencias).toEqual(["B0100000050"]);
+    expect(movimiento?.tercero?.nombre).toBe("FEMERI SRL");
+    expect(movimiento?.tercero?.rncCedula).toBe("131999999");
+    expect(movimiento?.conciliado).toBe(true);
+    expect(movimiento?.cuentaContableResumen).toBe("Facturas de proveedor: B0100000050");
+  });
+
+  test("cargarLineasCuenta consulta contrapartidas, RNC, documentos y conciliación sin N+1", () => {
+    const codigo = readFileSync(join(process.cwd(), "src/lib/bancos/consultas.ts"), "utf8");
+    const inicio = codigo.indexOf("export async function cargarLineasCuenta");
+    const cuerpo = inicio === -1 ? "" : codigo.slice(inicio);
+
+    expect(cuerpo).toContain("cargarContactosPorIds");
+    expect(codigo).toContain('cliente.from("contactos").select("id, nombre, rnc_cedula")');
+    expect(cuerpo).toContain("cargarContrapartidas");
+    expect(cuerpo).toContain("cargarLineasConciliadas");
+    expect(codigo).toContain('from("conciliacion_movimientos")');
+    expect(codigo).toContain("pago_recibido_aplicaciones(facturas(numero, ncf))");
+    expect(codigo).toContain("pago_proveedor_aplicaciones(facturas_proveedor(numero, ncf))");
+    expect(codigo).toContain("consultarEnLotes");
+    expect(codigo).toContain("paginarConsulta");
   });
 });
 
