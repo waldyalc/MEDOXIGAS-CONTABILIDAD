@@ -8,13 +8,19 @@ import { useRouter } from "next/navigation";
 import { DatePicker } from "@/components/date-picker";
 import { Enlace } from "@/components/enlace";
 import { usePagina } from "@/components/ficha/ficha-ui";
-import { ChevronDown, Landmark, ListFilter, RefreshCw } from "@/components/icons";
+import { ChevronDown, Eye, Landmark, ListFilter, MoreVertical, Printer, RefreshCw } from "@/components/icons";
 import { PaginadorLocal } from "@/components/listas/paginador-local";
-import { type ColumnaLista, TablaLista, TarjetaLista } from "@/components/listas/tabla-lista";
+import { type ColumnaLista, PillEstado, TablaLista, TarjetaLista } from "@/components/listas/tabla-lista";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Label } from "@/components/ui/label";
-import { TableCell, TableRow } from "@/components/ui/table";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { MovimientoBanco } from "@/lib/bancos/movimientos";
 import { rutaContacto } from "@/lib/enlaces";
 import { formatoDia } from "@/lib/formato";
@@ -27,22 +33,10 @@ interface Props {
   desde: string;
   hasta: string;
   puedeEscribir: boolean;
-  totalEntradasCentavos: number;
-  totalSalidasCentavos: number;
-  saldoCentavos: number;
 }
 
 /** Tabla de movimientos de la ficha con barra Filtrar/Actualizar y paginación local. */
-export function PanelMovimientos({
-  cuentaId,
-  movimientos,
-  desde,
-  hasta,
-  puedeEscribir,
-  totalEntradasCentavos,
-  totalSalidasCentavos,
-  saldoCentavos,
-}: Props) {
+export function PanelMovimientos({ cuentaId, movimientos, desde, hasta, puedeEscribir }: Props) {
   const router = useRouter();
   const [fechaDesde, setFechaDesde] = useState(desde);
   const [fechaHasta, setFechaHasta] = useState(hasta);
@@ -73,55 +67,127 @@ export function PanelMovimientos({
     router.push("?");
   }
 
+  function acciones(movimiento: MovimientoBanco) {
+    const destinoAsiento = enlaceAsiento(movimiento.asientoId);
+    const destinoDocumento = movimiento.documento.href ?? destinoAsiento;
+
+    return (
+      <div className="flex justify-end gap-0.5" data-no-row-click>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          nativeButton={false}
+          render={<Link href={destinoDocumento} prefetch={false} aria-label="Ver documento" />}
+        >
+          <Eye />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          nativeButton={false}
+          render={<Link href={destinoAsiento} prefetch={false} aria-label="Imprimir asiento" />}
+        >
+          <Printer />
+        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={<Button variant="ghost" size="icon-xs" aria-label="Más acciones del movimiento" />}
+          >
+            <MoreVertical />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-48">
+            {movimiento.documento.href ? (
+              <DropdownMenuItem render={<Link href={movimiento.documento.href} prefetch={false} />}>
+                Ver documento
+              </DropdownMenuItem>
+            ) : null}
+            <DropdownMenuItem render={<Link href={destinoAsiento} prefetch={false} />}>
+              Ver asiento #{movimiento.asientoNumero}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    );
+  }
+
   const columnas: readonly ColumnaLista<MovimientoBanco>[] = [
     {
       clave: "fecha",
       encabezado: "Fecha",
-      celda: (movimiento) => <span className="tabular-nums">{formatoDia(movimiento.fecha)}</span>,
-    },
-    {
-      clave: "documento",
-      encabezado: "Documento",
-      celda: (movimiento) => (
-        <span className="flex flex-col gap-0.5 whitespace-normal">
-          {movimiento.documento.href ? (
-            <Enlace href={movimiento.documento.href}>{movimiento.documento.etiqueta}</Enlace>
-          ) : (
-            <span>{movimiento.documento.etiqueta}</span>
-          )}
-          <Enlace href={enlaceAsiento(movimiento.asientoId)} className="text-muted-foreground text-xs">
-            Asiento #{movimiento.asientoNumero}
-          </Enlace>
-        </span>
-      ),
+      truncar: false,
+      celda: (movimiento) => <span className="whitespace-nowrap tabular-nums">{formatoDia(movimiento.fecha)}</span>,
     },
     {
       clave: "tercero",
       encabezado: "Tercero",
-      celda: (movimiento) =>
-        movimiento.tercero ? (
-          <Enlace href={rutaContacto(movimiento.tercero.id)}>{movimiento.tercero.nombre}</Enlace>
-        ) : (
-          "—"
-        ),
+      truncar: false,
+      celda: (movimiento) => {
+        if (!movimiento.tercero) return null;
+        return (
+          <span className="flex flex-col gap-0.5 whitespace-normal">
+            <Enlace href={rutaContacto(movimiento.tercero.id)}>{movimiento.tercero.nombre}</Enlace>
+            {movimiento.tercero.rncCedula ? (
+              <span className="text-muted-foreground text-xs tabular-nums">{movimiento.tercero.rncCedula}</span>
+            ) : null}
+          </span>
+        );
+      },
     },
     {
-      clave: "entrada",
-      encabezado: "Entrada",
-      alineacion: "derecha",
-      celda: (movimiento) => (movimiento.entradaCentavos === 0 ? "—" : formatearRd(movimiento.entradaCentavos)),
+      clave: "conciliado",
+      encabezado: "Conciliado",
+      truncar: false,
+      celda: (movimiento) => (movimiento.conciliado ? "Sí" : "No"),
     },
     {
-      clave: "salida",
-      encabezado: "Salida",
-      alineacion: "derecha",
-      celda: (movimiento) => (movimiento.salidaCentavos === 0 ? "—" : formatearRd(movimiento.salidaCentavos)),
+      clave: "cuenta-contable",
+      encabezado: "Cuenta contable",
+      truncar: false,
+      celda: (movimiento) => (
+        <Tooltip>
+          <TooltipTrigger
+            render={<span className="line-clamp-2 block max-w-[340px] cursor-default whitespace-normal" />}
+          >
+            {movimiento.cuentaContableResumen}
+          </TooltipTrigger>
+          <TooltipContent className="max-w-sm whitespace-pre-line">{movimiento.cuentaContableDetalle}</TooltipContent>
+        </Tooltip>
+      ),
     },
     {
-      clave: "saldo",
-      encabezado: "Saldo",
+      clave: "estado",
+      encabezado: "Estado",
+      truncar: false,
+      celda: (movimiento) => (movimiento.estado === "Anulado" ? <PillEstado tono="peligro">Anulado</PillEstado> : "-"),
+    },
+    {
+      clave: "valor",
+      encabezado: "Valor",
       alineacion: "derecha",
-      celda: (movimiento) => formatearRd(movimiento.saldoCentavos),
+      truncar: false,
+      celda: (movimiento) => {
+        if (movimiento.entradaCentavos > 0) {
+          return (
+            <span className="font-medium text-emerald-600 tabular-nums dark:text-emerald-400">
+              {formatearRd(movimiento.entradaCentavos)}
+            </span>
+          );
+        }
+        if (movimiento.salidaCentavos > 0) {
+          return (
+            <span className="text-destructive font-medium tabular-nums">{formatearRd(movimiento.salidaCentavos)}</span>
+          );
+        }
+        return "—";
+      },
+    },
+    {
+      clave: "acciones",
+      encabezado: "Acciones",
+      alineacion: "derecha",
+      className: "w-[116px]",
+      truncar: false,
+      celda: acciones,
     },
   ];
 
@@ -192,18 +258,6 @@ export function PanelMovimientos({
             </div>
           ) : undefined,
         }}
-        pie={
-          movimientos.length > 0 ? (
-            <TableRow>
-              <TableCell colSpan={3} className="text-right">
-                Totales
-              </TableCell>
-              <TableCell className="text-right tabular-nums">{formatearRd(totalEntradasCentavos)}</TableCell>
-              <TableCell className="text-right tabular-nums">{formatearRd(totalSalidasCentavos)}</TableCell>
-              <TableCell className="text-right tabular-nums">{formatearRd(saldoCentavos)}</TableCell>
-            </TableRow>
-          ) : undefined
-        }
       />
 
       <PaginadorLocal
