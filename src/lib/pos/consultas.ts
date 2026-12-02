@@ -16,6 +16,7 @@ import { consultarEnLotes } from "@/lib/supabase/lotes";
 import { paginarConsulta } from "@/lib/supabase/paginar";
 import { createClient } from "@/lib/supabase/server";
 
+import { ordenarCatalogoAlfabeticamente } from "./catalogo-local";
 import { normalizarRnc, RNC_CONSUMIDOR_FINAL } from "./consumidor-final";
 import {
   esquemaBusquedaCodigoPOS,
@@ -186,8 +187,7 @@ export async function getHistorialPOS(filtros: unknown = {}): Promise<ResultadoP
       "id, numero, ncf, tipo_comprobante, fecha, creado_en, contacto_id, turno_id, estado, total, pagado, " +
         `retenido, credito, contactos(nombre), ${turnoEmbed}`,
       { count: "exact" },
-    )
-    .eq("origen", "pos");
+    );
 
   if (datos.desde) consulta = consulta.gte("fecha", datos.desde);
   if (datos.hasta) consulta = consulta.lte("fecha", datos.hasta);
@@ -309,7 +309,7 @@ export async function getProductosPOS(entrada: unknown = {}): Promise<ProductoPO
     }
   }
 
-  return listarCatalogoPos({
+  const productos = await listarCatalogoPos({
     busqueda: datos.busqueda,
     categoria_id: datos.categoria_id,
     solo_favoritos: datos.solo_favoritos,
@@ -318,6 +318,8 @@ export async function getProductosPOS(entrada: unknown = {}): Promise<ProductoPO
     ...(almacenId ? { almacen_id: almacenId } : {}),
     ...(listaId ? { lista_precio_id: listaId } : {}),
   });
+
+  return ordenarCatalogoAlfabeticamente(productos);
 }
 
 /** Pistola del POS: código exacto. `null` cuando no hay coincidencia. */

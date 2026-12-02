@@ -1,6 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-import { hoyRD, primerDiaMesRD } from "@/app/(pos)/pos/_components/formato-pos";
+import { haceDiasRD, hoyRD, primerDiaMesRD } from "@/app/(pos)/pos/_components/formato-pos";
 import {
   getCierresPOS,
   getContextoPOS,
@@ -104,7 +104,7 @@ async function construirHistorialPos(datos: DatosContexto): Promise<SnapshotHist
   const limpio = leerTexto(params, "limpio") === "1";
   const desdeParam = leerTexto(params, "desde");
   const hastaParam = leerTexto(params, "hasta");
-  const desde = desdeParam || (limpio ? "" : primerDiaMesRD());
+  const desde = desdeParam || (limpio ? "" : haceDiasRD(14));
   const hasta = hastaParam || (limpio ? "" : hoyRD());
   const q = leerTexto(params, "q");
   const estadoTexto = leerTexto(params, "estado");

@@ -256,7 +256,7 @@ export function HistorialPos({
     <ContenedorLista className="p-4 md:p-6">
       <EncabezadoPagina
         titulo="Ventas"
-        subtitulo="Facturas cobradas desde el punto de venta."
+        subtitulo="Facturas de venta del punto de venta y contabilidad."
         acciones={
           <Button variant="outline" className="h-10" render={<a href="/pos" />}>
             Ir a Vender
@@ -319,7 +319,7 @@ export function HistorialPos({
                 ) : (
                   <>
                     <p className="text-lg font-semibold">
-                      {debeHidratar ? "No hay ventas guardadas en este dispositivo." : "Aún no hay ventas del POS."}
+                      {debeHidratar ? "No hay ventas guardadas en este dispositivo." : "No hay ventas en este período."}
                     </p>
                     <p className="text-muted-foreground text-sm">
                       {debeHidratar

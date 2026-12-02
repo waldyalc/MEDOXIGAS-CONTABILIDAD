@@ -215,6 +215,20 @@ describe("getHistorialPOS", () => {
     expect(pagina.filas[0]?.cliente_nombre).toBe("Consumidor Final");
     expect(pagina.filas[0]?.metodos).toEqual(["efectivo"]);
     expect(pagina.filas[0]?.saldo).toBe("0.00");
+    expect(facturas.eq).not.toHaveBeenCalledWith("origen", "pos");
+    expect(facturas.select).toHaveBeenCalledWith(expect.not.stringContaining("pos_turnos!inner"), { count: "exact" });
+  });
+
+  test("con terminal filtra por el turno embebido sin volver a excluir contabilidad globalmente", async () => {
+    const facturas = cadena({ data: [], error: null, count: 0 });
+    const from = vi.fn().mockReturnValueOnce(facturas);
+    mocks.createClient.mockResolvedValue({ from });
+
+    await getHistorialPOS({ terminal_id: ID_TERMINAL, pagina: 1, tamano: 25 });
+
+    expect(facturas.select).toHaveBeenCalledWith(expect.stringContaining("pos_turnos!inner"), { count: "exact" });
+    expect(facturas.eq).toHaveBeenCalledWith("pos_turnos.terminal_id", ID_TERMINAL);
+    expect(facturas.eq).not.toHaveBeenCalledWith("origen", "pos");
   });
 });
 
@@ -352,6 +366,22 @@ describe("getProductosPOS", () => {
           disponible: 3,
           unidades: [],
         },
+        {
+          producto_id: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+          nombre: "Abrazadera",
+          referencia: null,
+          marca: null,
+          tipo: "producto",
+          categoria_id: null,
+          favorito_pos: false,
+          imagen_path: null,
+          unidad_medida: "Unidad",
+          precio: 25,
+          itbis_tasa: 18,
+          stock: 10,
+          disponible: 10,
+          unidades: [],
+        },
       ],
       error: null,
     });
@@ -367,7 +397,8 @@ describe("getProductosPOS", () => {
       p_lista_precio_id: LISTA,
       p_busqueda: "alambre",
     });
-    expect(productos[0]?.precio).toBe("100");
+    expect(productos.map((producto) => producto.nombre)).toEqual(["Abrazadera", "Alambre"]);
+    expect(productos[1]?.precio).toBe("100");
   });
 
   test("un filtro inválido no llega a la base", async () => {
