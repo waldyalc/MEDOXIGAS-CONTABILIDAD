@@ -7,6 +7,7 @@ import { cn } from "cn";
 import { AppSidebar, BotonMenuMovil } from "@/app/(main)/dashboard/_components/sidebar/app-sidebar";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { getPerfil } from "@/lib/auth/rol";
+import { getEmpresa } from "@/lib/facturacion/consultas";
 
 import { BusquedaGlobal } from "./_components/header/busqueda-global";
 import { ProfileMenu } from "./_components/header/profile-menu";
@@ -14,11 +15,15 @@ import { ProfileMenu } from "./_components/header/profile-menu";
 export default async function Layout({ children }: Readonly<{ children: ReactNode }>) {
   const cookieStore = await cookies();
   const defaultOpen = cookieStore.get("sidebar_state")?.value !== "false";
-  const perfil = await getPerfil();
+  const [perfil, empresa] = await Promise.all([getPerfil(), getEmpresa()]);
 
   return (
     <SidebarProvider defaultOpen={defaultOpen}>
-      <AppSidebar perfil={perfil} className="print:hidden" />
+      <AppSidebar
+        perfil={perfil}
+        empresa={{ nombre: empresa?.nombre ?? null, logo_url: empresa?.logo_url ?? null }}
+        className="print:hidden"
+      />
       <SidebarInset
         className={cn(
           "[html[data-content-layout=centered]_&>*]:mx-auto",
