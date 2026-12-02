@@ -6156,6 +6156,14 @@ export type Database = {
         Args: { p_desde: string; p_hasta: string }
         Returns: Json
       }
+      dashboard_top_ventas: {
+        Args: { p_desde: string; p_hasta: string }
+        Returns: Json
+      }
+      dashboard_widgets_flujo_gastos: {
+        Args: { p_desde: string; p_hasta: string }
+        Returns: Json
+      }
       depreciar_activo: {
         Args: { p_activo_id: string; p_periodo?: string }
         Returns: string
@@ -6191,6 +6199,10 @@ export type Database = {
       }
       guardar_plantilla_impresion: { Args: { p: Json }; Returns: string }
       guardar_tasa_cambio: { Args: { p: Json }; Returns: string }
+      inventario_torre_control_agregados: {
+        Args: { p_fecha_corte: string; p_fecha_desde: string }
+        Returns: Json
+      }
       listar_perfiles: {
         Args: Record<PropertyKey, never>
         Returns: {
