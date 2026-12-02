@@ -144,7 +144,7 @@ export function DialogoTerminal({
     .map((cuenta) => ({ value: cuenta.id, label: `${cuenta.codigo} · ${cuenta.nombre}` }));
 
   const opcionesCierre = catalogos.cuentas
-    .filter((cuenta) => cuenta.id !== formulario.cuentaEfectivoId)
+    .filter((cuenta) => cuenta.id !== formulario.cuentaEfectivoId && !cajonesEnUso.includes(cuenta.id))
     .map((cuenta) => ({ value: cuenta.id, label: `${cuenta.codigo} · ${cuenta.nombre}` }));
 
   const opcionesNumeracion = catalogos.numeraciones.map((numeracion) => ({
