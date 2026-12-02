@@ -21,7 +21,7 @@
 - **Validación integrada:** `typecheck` rc=0, `check` rc=0 (171 warnings preexistentes), `test` 2353 passed/3 skipped, `build` rc=0. pgTAP nuevas verdes: `saldos_precalculados` 58/58, `perf_inicio_widgets` 24/24, `perf_inventario_torre` 16/16. La suite pgTAP completa sigue fallando solo por baseline preexistente `kardex_recosteo_test.sql` tests 41/56/60, reproducido en base.
 - **Preview:** reiniciado y HTTP 200. Capturas finales claro/oscuro/móvil sin errores en `/root/referencias/capturas-terminadas/2026-12-02-perf-ola2-final/` para `/dashboard`, `/dashboard/inventario`, `/pos` y `/dashboard/bancos`.
 - **Migraciones:** aplicadas y registradas solo en `OXYMAT-PRUEBAS`: `20261202185443`, `20261202205717`, `20261202205718`. Verificación solo lectura en producción: ninguna de esas 3 migraciones ni las 5 RPCs nuevas existe/registrada allí. Producción requiere auditoría pre-`main` + OK explícito de Waldy antes de aplicar/push.
-- **No medido/pendiente:** latencia antes/después real `not measured`; venta POS offline interactiva completa `not measured`; posible hydration mismatch preexistente en `/dashboard/bancos` (`TextoTruncado`/`Tooltip`) fuera de ownership.
+- **Medición preview actual (3 pasadas, mediana, 02-12-2026):** HTML/DOM listo — Bancos lista 174/423 ms, ficha banco 110/590 ms, Inicio 77/348 ms, Inventario 105/736 ms, POS 8/130 ms. Referencia: medición local al preview OXYMAT-PRUEBAS, no sustituye la comparativa final antes/después en producción. Venta POS offline interactiva completa `not measured`; posible hydration mismatch preexistente en `/dashboard/bancos` (`TextoTruncado`/`Tooltip`) fuera de ownership.
 
 ## Bloque cerrado hoy (02-12-2026 — Olas 1 y 2 en `develop`)
 
