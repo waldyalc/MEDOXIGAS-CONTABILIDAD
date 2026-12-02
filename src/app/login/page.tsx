@@ -1,17 +1,10 @@
 import Link from "next/link";
 
-import { Check } from "@/components/icons";
 import { LoginForm, MarcaLogin } from "@/components/login-form";
 
 export const metadata = {
   title: "Iniciar sesión · OXYMAT Ferretería ERP",
 };
-
-const BENEFICIOS = [
-  "Inventario, compras, ventas y POS en una sola operación",
-  "Nómina dominicana y contabilidad integradas con partida doble",
-  "Reportes operativos y fiscales para la DGII",
-];
 
 function primerParametro(valor: string | string[] | undefined): string | undefined {
   return Array.isArray(valor) ? valor[0] : valor;
@@ -28,7 +21,7 @@ export default async function LoginPage({
 
   return (
     <div className="bg-background grid min-h-screen lg:grid-cols-[1fr_1.15fr]">
-      <aside className="bg-primary/10 dark:bg-primary/15 relative hidden overflow-hidden px-12 py-10 lg:flex lg:flex-col lg:justify-between">
+      <aside className="bg-primary/10 dark:bg-primary/15 relative hidden overflow-hidden px-12 py-10 lg:flex lg:flex-col">
         <div
           aria-hidden="true"
           className="bg-card/60 pointer-events-none absolute -top-24 -right-24 size-72 rounded-full"
@@ -46,30 +39,18 @@ export default async function LoginPage({
           <MarcaLogin />
         </Link>
 
-        <div className="relative flex max-w-[440px] flex-col gap-6">
-          <p className="text-primary text-[11px] font-semibold tracking-[0.18em] uppercase">
-            ERP ferretero · República Dominicana
-          </p>
-          <h2 className="text-foreground text-[2rem] leading-[1.15] font-bold tracking-[-0.03em]">
-            La operación de tu ferretería, ordenada y en línea.
-          </h2>
-          <p className="text-muted-foreground text-sm leading-6">
-            Centraliza inventario, ventas, POS, compras, nómina y contabilidad en un solo espacio seguro, con la
-            identidad de OXYMAT.
-          </p>
-          <ul className="flex flex-col gap-2.5">
-            {BENEFICIOS.map((beneficio) => (
-              <li key={beneficio} className="text-foreground/85 flex items-start gap-2 text-sm">
-                <span className="bg-primary text-primary-foreground mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full">
-                  <Check className="size-3" />
-                </span>
-                {beneficio}
-              </li>
-            ))}
-          </ul>
+        <div className="relative flex flex-1 items-center py-14">
+          <div className="border-border/70 bg-card/55 flex max-w-[390px] flex-col gap-6 rounded-[28px] border p-8 shadow-sm backdrop-blur-sm">
+            <p className="text-foreground text-xl leading-8 font-semibold tracking-[-0.02em]">
+              Sistema ERP de OXYMAT Ferretería
+            </p>
+            <div aria-hidden="true" className="flex items-center gap-2">
+              <span className="bg-primary h-1.5 w-16 rounded-full" />
+              <span className="bg-primary/40 h-1.5 w-8 rounded-full" />
+              <span className="bg-primary/20 h-1.5 w-4 rounded-full" />
+            </div>
+          </div>
         </div>
-
-        <p className="text-muted-foreground relative text-xs">OXYMAT, SRL · ERP ferretero dominicano</p>
       </aside>
 
       <main className="flex min-h-screen flex-col items-center justify-center px-4 py-10 sm:px-8">

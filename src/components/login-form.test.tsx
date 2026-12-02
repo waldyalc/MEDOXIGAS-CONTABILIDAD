@@ -6,12 +6,27 @@ vi.mock("next/navigation", () => ({
 }));
 
 const { LoginForm, MarcaLogin } = await import("./login-form");
+const { default: LoginPage } = await import("../app/login/page");
+
+function textoVisible(html: string): string {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/g, " ")
+    .replace(/<style[\s\S]*?<\/style>/g, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "");
+}
 
 describe("LoginForm", () => {
   it("mantiene el orden de referencia: Google, divisor y luego correo con contraseña", () => {
     const html = renderToStaticMarkup(<LoginForm />);
     const google = html.indexOf("Continuar con Google");
-    const divisor = html.indexOf("o ingresa con tu correo");
+    const divisor = html.indexOf(">o<");
     const correo = html.indexOf("Correo electrónico");
     const clave = html.indexOf("Contraseña");
 
@@ -25,7 +40,31 @@ describe("LoginForm", () => {
     expect(html).toContain('type="password"');
     expect(html).toContain('aria-label="Mostrar contraseña"');
     expect(html).toContain("Iniciar sesión");
-    expect(html).toContain("No hay registro público");
+    expect(html).not.toContain("Accede al ERP");
+    expect(html).not.toContain("No hay registro público");
+  });
+
+  it("limita el panel público al mensaje institucional sin revelar capacidades internas", async () => {
+    const pagina = await LoginPage({ searchParams: Promise.resolve({}) });
+    const html = renderToStaticMarkup(pagina);
+    const texto = textoVisible(html);
+    const capacidadesInternas = [
+      /inventario/,
+      /ventas/,
+      /(?:^|[^a-z0-9])pos(?:[^a-z0-9]|$)/,
+      /compras/,
+      /nomina/,
+      /contabilidad/,
+      /dgii/,
+      /reportes/,
+    ];
+
+    expect(html).toContain("Sistema ERP de OXYMAT Ferretería");
+    for (const capacidad of capacidadesInternas) {
+      expect(texto).not.toMatch(capacidad);
+    }
+    expect(texto).not.toContain("republica dominicana");
+    expect(texto).not.toContain("la operacion de tu ferreteria");
   });
 
   it("traduce los códigos actuales error=1 y error=google", () => {

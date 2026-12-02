@@ -199,9 +199,8 @@ export function LoginForm({ error, aviso }: LoginFormProps) {
 
   return (
     <section className="flex flex-col gap-6">
-      <header className="flex flex-col gap-1.5">
+      <header>
         <h1 className="text-foreground text-2xl font-bold tracking-[-0.03em]">Inicia sesión</h1>
-        <p className="text-muted-foreground text-sm">Accede al ERP de OXYMAT con tu cuenta autorizada.</p>
       </header>
 
       {errorGeneral ? (
@@ -228,7 +227,7 @@ export function LoginForm({ error, aviso }: LoginFormProps) {
 
       <div className="flex items-center gap-3">
         <span className="bg-border h-px flex-1" />
-        <span className="text-muted-foreground text-xs">o ingresa con tu correo</span>
+        <span className="text-muted-foreground text-xs">o</span>
         <span className="bg-border h-px flex-1" />
       </div>
 
@@ -303,10 +302,6 @@ export function LoginForm({ error, aviso }: LoginFormProps) {
           )}
         </Button>
       </form>
-
-      <p className="text-muted-foreground text-center text-xs leading-5">
-        ¿No tienes acceso? El administrador de OXYMAT crea las cuentas. No hay registro público.
-      </p>
     </section>
   );
 }
