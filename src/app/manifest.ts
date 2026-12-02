@@ -9,9 +9,9 @@ import { COLOR_MARCA_PRIMARIO } from "@/lib/marca";
  */
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Medoxigas POS",
-    short_name: "Medoxigas POS",
-    description: "Punto de venta de Medoxigas ALC, SRL",
+    name: "OXYMAT Ferretería ERP",
+    short_name: "OXYMAT POS",
+    description: "Punto de venta de OXYMAT, SRL",
     start_url: "/pos",
     scope: "/",
     display: "standalone",
