@@ -186,7 +186,7 @@ function PillFiltroCatalogo({
   readonly filtro: FiltroCatalogoProductos;
   readonly actual: boolean;
   readonly etiqueta: string;
-  readonly conteo: number;
+  readonly conteo: number | null;
 }) {
   return (
     <Link
@@ -201,14 +201,16 @@ function PillFiltroCatalogo({
       )}
     >
       {etiqueta}
-      <span
-        className={cn(
-          "rounded-full px-1.5 py-0.5 text-[11px] leading-none tabular-nums",
-          actual ? "bg-primary-foreground/20 text-primary-foreground" : "bg-muted text-muted-foreground",
-        )}
-      >
-        {conteo}
-      </span>
+      {conteo !== null ? (
+        <span
+          className={cn(
+            "rounded-full px-1.5 py-0.5 text-[11px] leading-none tabular-nums",
+            actual ? "bg-primary-foreground/20 text-primary-foreground" : "bg-muted text-muted-foreground",
+          )}
+        >
+          {conteo}
+        </span>
+      ) : null}
     </Link>
   );
 }

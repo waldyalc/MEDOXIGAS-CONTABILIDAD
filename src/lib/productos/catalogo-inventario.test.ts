@@ -97,36 +97,105 @@ function torrePrueba(): TorreControl {
   });
 }
 
-type ResultadoConsulta = { data: unknown[]; error: null };
-type ConsultaMock = {
-  [K in "select" | "eq" | "or" | "is" | "in" | "order" | "range" | "limit"]: (...args: unknown[]) => ConsultaMock;
-} & {
-  returns: () => Promise<ResultadoConsulta>;
-};
+type ResultadoConsulta = { data: unknown[] | null; count?: number | null; error: null };
+type FiltroFn = (fila: Record<string, unknown>) => boolean;
 
-function consultaFalsa(data: unknown[]): ConsultaMock {
-  const consulta: ConsultaMock = {
-    select: () => consulta,
-    eq: () => consulta,
-    or: () => consulta,
-    is: () => consulta,
-    in: () => consulta,
-    order: () => consulta,
-    range: () => consulta,
-    limit: () => consulta,
-    returns: async () => ({ data, error: null }),
-  };
-  return consulta;
+class ConsultaMock implements PromiseLike<ResultadoConsulta> {
+  private readonly filtros: FiltroFn[] = [];
+  private rango: [number, number] | null = null;
+  private limite: number | null = null;
+  private soloConteo: boolean;
+
+  constructor(private readonly filas: Record<string, unknown>[]) {
+    this.soloConteo = false;
+  }
+
+  select(_campos?: string, opciones?: { count?: string; head?: boolean }): this {
+    if (opciones?.head) this.soloConteo = true;
+    return this;
+  }
+
+  eq(columna: string, valor: unknown): this {
+    this.filtros.push((fila) => fila[columna] === valor);
+    return this;
+  }
+
+  gt(columna: string, valor: number): this {
+    this.filtros.push((fila) => Number(fila[columna] ?? 0) > valor);
+    return this;
+  }
+
+  or(): this {
+    return this;
+  }
+
+  is(columna: string, valor: unknown): this {
+    this.filtros.push((fila) => fila[columna] === valor);
+    return this;
+  }
+
+  in(columna: string, valores: unknown[]): this {
+    const conjunto = new Set(valores);
+    this.filtros.push((fila) => conjunto.has(fila[columna]));
+    return this;
+  }
+
+  order(): this {
+    return this;
+  }
+
+  range(inicio: number, fin: number): this {
+    this.rango = [inicio, fin];
+    return this;
+  }
+
+  limit(cantidad: number): this {
+    this.limite = cantidad;
+    return this;
+  }
+
+  private resolver(): ResultadoConsulta {
+    const filtradas = this.filas.filter((fila) => this.filtros.every((fn) => fn(fila)));
+    if (this.soloConteo) {
+      return { data: null, count: filtradas.length, error: null };
+    }
+    let salida = filtradas;
+    if (this.rango) {
+      salida = salida.slice(this.rango[0], this.rango[1] + 1);
+    }
+    if (this.limite !== null) {
+      salida = salida.slice(0, this.limite);
+    }
+    return { data: salida, count: filtradas.length, error: null };
+  }
+
+  async returns(): Promise<ResultadoConsulta> {
+    return this.resolver();
+  }
+
+  // biome-ignore lint/suspicious/noThenProperty: Supabase PostgrestFilterBuilder es PromiseLike y se resuelve con await.
+  then<TResult1 = ResultadoConsulta, TResult2 = never>(
+    onfulfilled?: ((value: ResultadoConsulta) => TResult1 | PromiseLike<TResult1>) | null,
+    onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
+  ): Promise<TResult1 | TResult2> {
+    return Promise.resolve(this.resolver()).then(onfulfilled, onrejected);
+  }
 }
 
 function prepararClienteLectura() {
-  const consultas = new Map<string, ConsultaMock>([
-    ["productos", consultaFalsa(PRODUCTOS_DB)],
-    ["existencias", consultaFalsa([{ producto_id: P_MARGEN, almacen_id: ALMACEN, minimo: 3, maximo: 20 }])],
-    ["almacenes", consultaFalsa([{ id: ALMACEN }])],
-    ["producto_precios", consultaFalsa([{ producto_id: P_MARGEN, lista_id: ALMACEN, precio: 110 }])],
+  const tablas = new Map<string, Record<string, unknown>[]>([
+    ["productos", PRODUCTOS_DB as unknown as Record<string, unknown>[]],
+    [
+      "existencias",
+      [
+        { producto_id: P_BAJO, almacen_id: ALMACEN, minimo: 10, maximo: 25 },
+        { producto_id: P_MARGEN, almacen_id: ALMACEN, minimo: 3, maximo: 20 },
+      ],
+    ],
+    ["almacenes", [{ id: ALMACEN, activo: true, es_principal: true }]],
+    ["producto_precios", [{ producto_id: P_MARGEN, lista_id: ALMACEN, precio: 110 }]],
   ]);
-  const from = vi.fn((tabla: string) => consultas.get(tabla) ?? consultaFalsa([]));
+  const from = vi.fn((tabla: string) => new ConsultaMock(tablas.get(tabla) ?? []));
   mocks.createClient.mockResolvedValue({ from, rpc: vi.fn() });
 }
 
@@ -142,19 +211,50 @@ beforeEach(() => {
 });
 
 describe("listarCatalogoProductos", () => {
-  test("cuenta los filtros, filtra por alerta de margen y completa mínimos del almacén", async () => {
+  test("pagina en BD para todos sin invocar la torre de control", async () => {
     prepararClienteLectura();
-    mocks.obtenerTorreControl.mockResolvedValue(torrePrueba());
 
-    const resultado = await listarCatalogoProductos({ pagina: 1, tamano: 25, q: "" }, "alerta-margen", "");
+    const resultado = await listarCatalogoProductos({ pagina: 2, tamano: 2, q: "" }, "todos", "");
 
+    expect(mocks.obtenerTorreControl).not.toHaveBeenCalled();
     expect(resultado.contadores).toEqual({
       todos: 5,
       agotados: 1,
-      bajoMinimo: 1,
+      bajoMinimo: null,
+      alertaMargen: null,
+      dormidos: null,
+      claseA: null,
+    });
+    expect(resultado.resumen).toMatchObject({ pagina: 2, totalPaginas: 3, total: 5, inicio: 3, fin: 4 });
+    expect(resultado.filas.map((producto) => producto.id)).toEqual([P_MARGEN, P_DORMIDO]);
+  });
+
+  test("filtra agotados y bajo mínimo sin invocar la torre de control", async () => {
+    prepararClienteLectura();
+
+    const agotados = await listarCatalogoProductos({ pagina: 1, tamano: 25, q: "" }, "agotados", "");
+    expect(agotados.filas.map((producto) => producto.id)).toEqual([P_AGOTADO]);
+    expect(agotados.contadores).toMatchObject({ todos: 5, agotados: 1, bajoMinimo: null });
+
+    const bajoMinimo = await listarCatalogoProductos({ pagina: 1, tamano: 25, q: "" }, "bajo-minimo", "");
+    expect(bajoMinimo.filas.map((producto) => producto.id)).toEqual([P_BAJO]);
+    expect(bajoMinimo.contadores).toMatchObject({ todos: 5, agotados: 1, bajoMinimo: 1 });
+    expect(mocks.obtenerTorreControl).not.toHaveBeenCalled();
+  });
+
+  test("filtra por alerta de margen sin torre de control y completa mínimos del almacén", async () => {
+    prepararClienteLectura();
+
+    const resultado = await listarCatalogoProductos({ pagina: 1, tamano: 25, q: "" }, "alerta-margen", "");
+
+    expect(mocks.obtenerTorreControl).not.toHaveBeenCalled();
+    expect(resultado.contadores).toEqual({
+      todos: 5,
+      agotados: 1,
+      bajoMinimo: null,
       alertaMargen: 1,
-      dormidos: 1,
-      claseA: 1,
+      dormidos: null,
+      claseA: null,
     });
     expect(resultado.resumen.total).toBe(1);
     expect(resultado.filas).toHaveLength(1);
@@ -169,14 +269,18 @@ describe("listarCatalogoProductos", () => {
     expect(resultado.filas[0]?.precios).toEqual([{ lista_id: ALMACEN, precio: 110 }]);
   });
 
-  test("pagina después de aplicar el filtro rápido", async () => {
+  test("solo invoca la torre de control en filtros de historial de ventas (dormidos y clase-a)", async () => {
     prepararClienteLectura();
     mocks.obtenerTorreControl.mockResolvedValue(torrePrueba());
 
-    const resultado = await listarCatalogoProductos({ pagina: 2, tamano: 2, q: "" }, "todos", "");
+    const dormidos = await listarCatalogoProductos({ pagina: 1, tamano: 25, q: "" }, "dormidos", "");
+    expect(dormidos.filas.map((producto) => producto.id)).toEqual([P_DORMIDO]);
+    expect(dormidos.contadores).toMatchObject({ dormidos: 1, claseA: null });
 
-    expect(resultado.resumen).toMatchObject({ pagina: 2, totalPaginas: 3, total: 5, inicio: 3, fin: 4 });
-    expect(resultado.filas.map((producto) => producto.id)).toEqual([P_MARGEN, P_DORMIDO]);
+    const claseA = await listarCatalogoProductos({ pagina: 1, tamano: 25, q: "" }, "clase-a", "");
+    expect(claseA.filas.map((producto) => producto.id)).toEqual([P_CLASE_A]);
+    expect(claseA.contadores).toMatchObject({ dormidos: null, claseA: 1 });
+    expect(mocks.obtenerTorreControl).toHaveBeenCalledTimes(2);
   });
 });
 

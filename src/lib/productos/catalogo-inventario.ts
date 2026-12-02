@@ -8,7 +8,7 @@ import { getRol } from "@/lib/auth/rol";
 import { valorACentavos } from "@/lib/facturacion/calculo";
 import { mensajeErrorRpc } from "@/lib/facturacion/errores";
 import type { PrecioLista } from "@/lib/inventario/tipos";
-import type { ClaseAbc, TorreControl } from "@/lib/inventario/torre-control";
+import { type ClaseAbc, type TorreControl, UMBRAL_MARGEN_PCT_DEFECTO } from "@/lib/inventario/torre-control";
 import { obtenerTorreControl } from "@/lib/inventario/torre-control-consultas";
 import { limpiarBusqueda, patronIlike } from "@/lib/listas/busqueda";
 import { type OpcionesLista, type ResumenPagina, resumirPagina, TAMANO_PAGINA_DEFECTO } from "@/lib/listas/parametros";
@@ -38,10 +38,10 @@ export interface ProductoCatalogo extends Producto {
 export interface ContadoresCatalogoProductos {
   todos: number;
   agotados: number;
-  bajoMinimo: number;
-  alertaMargen: number;
-  dormidos: number;
-  claseA: number;
+  bajoMinimo: number | null;
+  alertaMargen: number | null;
+  dormidos: number | null;
+  claseA: number | null;
 }
 
 export interface ResultadoCatalogoProductos {
@@ -143,9 +143,32 @@ function estadoStockCatalogo(
   return "normal";
 }
 
-function enriquecerConTorre(producto: ProductoBaseCatalogo, referencias: ReferenciasTorre): ProductoCatalogo {
-  const margenTorre = referencias.alertasMargen.get(producto.id);
-  const margen = margenTorre ?? margenPctDesdeCentesimas(margenCentesimas(producto.precio, producto.costo));
+function tieneAlertaMargenLocal(producto: ProductoBaseCatalogo): boolean {
+  if (!producto.activo) return false;
+  const precioCentavos = valorACentavos(producto.precio);
+  const costoCentavos = valorACentavos(producto.costo);
+  if (precioCentavos <= 0 || costoCentavos <= 0) return false;
+  return (precioCentavos - costoCentavos) * 100 < precioCentavos * UMBRAL_MARGEN_PCT_DEFECTO;
+}
+
+const LOTE_IDS = 200;
+
+function estadoStockLocal(producto: ProductoBaseCatalogo, minimoTotal: number): EstadoStockCatalogo | null {
+  if (!producto.activo || producto.tipo !== "producto" || !producto.inventariable) return null;
+  if (producto.cantidad < 0) return "negativo";
+  if (producto.cantidad === 0) return "agotado";
+  if (minimoTotal > 0 && producto.cantidad <= minimoTotal) return "bajo-minimo";
+  return "normal";
+}
+
+function enriquecerLocal(
+  producto: ProductoBaseCatalogo,
+  referencias: ReferenciasTorre | null = null,
+): ProductoCatalogo {
+  const margenC = margenCentesimas(producto.precio, producto.costo);
+  const margenTorre = referencias?.alertasMargen.get(producto.id);
+  const margen = margenTorre ?? margenPctDesdeCentesimas(margenC);
+  const alertaMargen = referencias ? referencias.alertasMargen.has(producto.id) : tieneAlertaMargenLocal(producto);
 
   return {
     ...producto,
@@ -154,33 +177,21 @@ function enriquecerConTorre(producto: ProductoBaseCatalogo, referencias: Referen
       almacenId: null,
       minimo: null,
       maximo: null,
-      claseAbc: producto.activo ? (referencias.abc.get(producto.id) ?? null) : null,
+      claseAbc: producto.activo ? (referencias?.abc.get(producto.id) ?? null) : null,
       margenPct: margen,
-      estadoStock: estadoStockCatalogo(producto, referencias),
-      alertaMargen: referencias.alertasMargen.has(producto.id),
-      dormido: referencias.dormidos.has(producto.id),
+      estadoStock: referencias ? estadoStockCatalogo(producto, referencias) : estadoStockLocal(producto, 0),
+      alertaMargen,
+      dormido: referencias ? referencias.dormidos.has(producto.id) : false,
     },
   };
 }
 
-function cumpleFiltro(producto: ProductoCatalogo, filtro: FiltroCatalogoProductos): boolean {
-  if (filtro === "agotados") return producto.inventario.estadoStock === "agotado";
-  if (filtro === "bajo-minimo") return producto.inventario.estadoStock === "bajo-minimo";
-  if (filtro === "alerta-margen") return producto.inventario.alertaMargen;
-  if (filtro === "dormidos") return producto.inventario.dormido;
-  if (filtro === "clase-a") return producto.inventario.claseAbc === "A";
-  return true;
-}
-
-function contarFiltros(productos: readonly ProductoCatalogo[]): ContadoresCatalogoProductos {
-  return {
-    todos: productos.length,
-    agotados: productos.filter((producto) => producto.inventario.estadoStock === "agotado").length,
-    bajoMinimo: productos.filter((producto) => producto.inventario.estadoStock === "bajo-minimo").length,
-    alertaMargen: productos.filter((producto) => producto.inventario.alertaMargen).length,
-    dormidos: productos.filter((producto) => producto.inventario.dormido).length,
-    claseA: productos.filter((producto) => producto.inventario.claseAbc === "A").length,
-  };
+function sumarMinimos(filas: readonly ExistenciaCatalogoFila[]): number {
+  const centesimas = filas.reduce(
+    (suma, fila) => suma + (Number.isFinite(fila.minimo) ? Math.round(fila.minimo * 100) : 0),
+    0,
+  );
+  return Number((centesimas / 100).toFixed(2));
 }
 
 async function cargarExistenciasVisibles(
@@ -273,7 +284,13 @@ async function completarFilasVisibles(
     const conPrecios = { ...producto, precios: precios.get(producto.id) ?? [] };
     if (producto.tipo !== "producto" || !producto.inventariable) return conPrecios;
 
+    const filasProd = existencias.get(producto.id) ?? [];
     const existencia = existenciaPrincipal(producto, existencias, almacenPrincipal);
+    const minimoTotal = sumarMinimos(filasProd);
+    const estado =
+      conPrecios.inventario.estadoStock === "normal" && minimoTotal > 0 && producto.cantidad <= minimoTotal
+        ? "bajo-minimo"
+        : conPrecios.inventario.estadoStock;
     return {
       ...conPrecios,
       inventario: {
@@ -281,12 +298,286 @@ async function completarFilasVisibles(
         almacenId: existencia.almacenId,
         minimo: existencia.fila?.minimo ?? 0,
         maximo: existencia.fila?.maximo ?? null,
+        estadoStock: estado,
       },
     };
   });
 }
 
-/** Lee el catálogo, calcula las señales operativas y pagina después del filtro rápido. */
+function aplicarFiltrosBase<
+  T extends { or: (f: string) => T; is: (c: string, v: null) => T; eq: (c: string, v: string) => T },
+>(consulta: T, q: string, categoria: string): T {
+  let resultado = consulta;
+  if (q) {
+    const patron = patronIlike(q);
+    resultado = resultado.or(`nombre.ilike.${patron},referencia.ilike.${patron}`);
+  }
+  if (categoria === SIN_CATEGORIA) resultado = resultado.is("categoria_id", null);
+  else if (categoria) resultado = resultado.eq("categoria_id", categoria);
+  return resultado;
+}
+
+async function contarBaseCatalogo(
+  supabase: ClienteSupabase,
+  q: string,
+  categoria: string,
+): Promise<{ todos: number; agotados: number }> {
+  const consultaTodos = aplicarFiltrosBase(
+    supabase.from("productos").select("id", { count: "exact", head: true }),
+    q,
+    categoria,
+  );
+  const consultaAgotados = aplicarFiltrosBase(
+    supabase
+      .from("productos")
+      .select("id", { count: "exact", head: true })
+      .eq("activo", true)
+      .eq("tipo", "producto")
+      .eq("inventariable", true)
+      .eq("cantidad", 0),
+    q,
+    categoria,
+  );
+
+  const [resTodos, resAgotados] = await Promise.all([consultaTodos, consultaAgotados]);
+  lanzarSiError(resTodos.error);
+  lanzarSiError(resAgotados.error);
+
+  return {
+    todos: resTodos.count ?? 0,
+    agotados: resAgotados.count ?? 0,
+  };
+}
+
+async function cargarProductosPorIds(
+  supabase: ClienteSupabase,
+  ids: readonly string[],
+  q: string,
+  categoria: string,
+): Promise<ProductoBaseCatalogo[]> {
+  if (ids.length === 0) return [];
+  const lotes: string[][] = [];
+  for (let i = 0; i < ids.length; i += LOTE_IDS) lotes.push(ids.slice(i, i + LOTE_IDS));
+
+  const resultados = await Promise.all(
+    lotes.map(async (lote) => {
+      const consulta = aplicarFiltrosBase(
+        supabase.from("productos").select(CAMPOS_PRODUCTO).in("id", lote),
+        q,
+        categoria,
+      );
+      const res = await consulta.order("nombre").order("id").returns<ProductoBaseCatalogo[]>();
+      lanzarSiError(res.error);
+      return res.data ?? [];
+    }),
+  );
+
+  return resultados
+    .flat()
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, "es", { sensitivity: "base" }) || a.id.localeCompare(b.id));
+}
+
+async function listarPaginaDirecta(
+  supabase: ClienteSupabase,
+  opciones: OpcionesLista,
+  filtro: "todos" | "agotados",
+  q: string,
+  categoria: string,
+): Promise<ResultadoCatalogoProductos> {
+  const contadoresBase = await contarBaseCatalogo(supabase, q, categoria);
+  const total = filtro === "agotados" ? contadoresBase.agotados : contadoresBase.todos;
+  const resumen = resumirPagina(opciones.pagina, opciones.tamano, total);
+  const inicio = (resumen.pagina - 1) * opciones.tamano;
+  const fin = inicio + opciones.tamano - 1;
+
+  let base = supabase.from("productos").select(CAMPOS_PRODUCTO);
+  if (filtro === "agotados") {
+    base = base.eq("activo", true).eq("tipo", "producto").eq("inventariable", true).eq("cantidad", 0);
+  }
+  const consulta = aplicarFiltrosBase(base, q, categoria);
+  const res =
+    total === 0
+      ? { data: [] as ProductoBaseCatalogo[], error: null }
+      : await consulta.order("nombre").order("id").range(inicio, fin).returns<ProductoBaseCatalogo[]>();
+  lanzarSiError(res.error);
+
+  const visibles = (res.data ?? []).map((producto) => enriquecerLocal(producto));
+
+  return {
+    filas: await completarFilasVisibles(supabase, visibles),
+    resumen,
+    contadores: {
+      todos: contadoresBase.todos,
+      agotados: contadoresBase.agotados,
+      bajoMinimo: null,
+      alertaMargen: null,
+      dormidos: null,
+      claseA: null,
+    },
+    filtro,
+    categoria,
+  };
+}
+
+async function listarPorBajoMinimo(
+  supabase: ClienteSupabase,
+  opciones: OpcionesLista,
+  q: string,
+  categoria: string,
+): Promise<ResultadoCatalogoProductos> {
+  const [contadoresBase, existenciasRes] = await Promise.all([
+    contarBaseCatalogo(supabase, q, categoria),
+    paginarConsulta((inicio, fin) =>
+      supabase
+        .from("existencias")
+        .select("producto_id, almacen_id, minimo, maximo")
+        .gt("minimo", 0)
+        .order("producto_id")
+        .order("almacen_id")
+        .range(inicio, fin)
+        .returns<ExistenciaCatalogoFila[]>(),
+    ),
+  ]);
+  lanzarSiError(existenciasRes.error);
+
+  const minimosCentesimasPorProducto = new Map<string, number>();
+  for (const fila of existenciasRes.data ?? []) {
+    const adicional = Number.isFinite(fila.minimo) && fila.minimo > 0 ? centesimasCantidad(fila.minimo) : 0;
+    minimosCentesimasPorProducto.set(
+      fila.producto_id,
+      (minimosCentesimasPorProducto.get(fila.producto_id) ?? 0) + adicional,
+    );
+  }
+
+  const candidatos = await cargarProductosPorIds(supabase, [...minimosCentesimasPorProducto.keys()], q, categoria);
+  const filtrados = candidatos
+    .filter((producto) => {
+      if (!producto.activo || producto.tipo !== "producto" || !producto.inventariable) return false;
+      const minimoCentesimas = minimosCentesimasPorProducto.get(producto.id) ?? 0;
+      const stockCentesimas = centesimasCantidad(producto.cantidad);
+      return stockCentesimas > 0 && minimoCentesimas > 0 && stockCentesimas <= minimoCentesimas;
+    })
+    .map((producto) => {
+      const enriquecido = enriquecerLocal(producto);
+      return {
+        ...enriquecido,
+        inventario: {
+          ...enriquecido.inventario,
+          estadoStock: "bajo-minimo" as const,
+        },
+      };
+    });
+
+  const resumen = resumirPagina(opciones.pagina, opciones.tamano, filtrados.length);
+  const inicio = (resumen.pagina - 1) * opciones.tamano;
+  const visibles = filtrados.slice(inicio, inicio + opciones.tamano);
+
+  return {
+    filas: await completarFilasVisibles(supabase, visibles),
+    resumen,
+    contadores: {
+      todos: contadoresBase.todos,
+      agotados: contadoresBase.agotados,
+      bajoMinimo: filtrados.length,
+      alertaMargen: null,
+      dormidos: null,
+      claseA: null,
+    },
+    filtro: "bajo-minimo",
+    categoria,
+  };
+}
+
+async function listarPorAlertaMargen(
+  supabase: ClienteSupabase,
+  opciones: OpcionesLista,
+  q: string,
+  categoria: string,
+): Promise<ResultadoCatalogoProductos> {
+  const [contadoresBase, productosRes] = await Promise.all([
+    contarBaseCatalogo(supabase, q, categoria),
+    paginarConsulta((inicio, fin) =>
+      aplicarFiltrosBase(
+        supabase.from("productos").select(CAMPOS_PRODUCTO).eq("activo", true).gt("precio", 0).gt("costo", 0),
+        q,
+        categoria,
+      )
+        .order("nombre")
+        .order("id")
+        .range(inicio, fin)
+        .returns<ProductoBaseCatalogo[]>(),
+    ),
+  ]);
+  lanzarSiError(productosRes.error);
+
+  const filtrados = (productosRes.data ?? [])
+    .map((producto) => enriquecerLocal(producto))
+    .filter((producto) => producto.inventario.alertaMargen);
+
+  const resumen = resumirPagina(opciones.pagina, opciones.tamano, filtrados.length);
+  const inicio = (resumen.pagina - 1) * opciones.tamano;
+  const visibles = filtrados.slice(inicio, inicio + opciones.tamano);
+
+  return {
+    filas: await completarFilasVisibles(supabase, visibles),
+    resumen,
+    contadores: {
+      todos: contadoresBase.todos,
+      agotados: contadoresBase.agotados,
+      bajoMinimo: null,
+      alertaMargen: filtrados.length,
+      dormidos: null,
+      claseA: null,
+    },
+    filtro: "alerta-margen",
+    categoria,
+  };
+}
+
+async function listarPorTorre(
+  supabase: ClienteSupabase,
+  opciones: OpcionesLista,
+  filtro: "dormidos" | "clase-a",
+  q: string,
+  categoria: string,
+): Promise<ResultadoCatalogoProductos> {
+  const [contadoresBase, torre] = await Promise.all([
+    contarBaseCatalogo(supabase, q, categoria),
+    obtenerTorreControl(),
+  ]);
+  const referencias = prepararReferenciasTorre(torre);
+  const idsObjetivo =
+    filtro === "dormidos"
+      ? [...referencias.dormidos]
+      : [...referencias.abc.entries()].filter(([, clase]) => clase === "A").map(([id]) => id);
+
+  const candidatos = await cargarProductosPorIds(supabase, idsObjetivo, q, categoria);
+  const filtrados = candidatos.map((producto) => enriquecerLocal(producto, referencias));
+  const resumen = resumirPagina(opciones.pagina, opciones.tamano, filtrados.length);
+  const inicio = (resumen.pagina - 1) * opciones.tamano;
+  const visibles = filtrados.slice(inicio, inicio + opciones.tamano);
+
+  return {
+    filas: await completarFilasVisibles(supabase, visibles),
+    resumen,
+    contadores: {
+      todos: contadoresBase.todos,
+      agotados: contadoresBase.agotados,
+      bajoMinimo: null,
+      alertaMargen: null,
+      dormidos: filtro === "dormidos" ? filtrados.length : null,
+      claseA: filtro === "clase-a" ? filtrados.length : null,
+    },
+    filtro,
+    categoria,
+  };
+}
+
+/**
+ * Lee el catálogo paginando en BD para las vistas diarias (`todos`, `agotados`)
+ * y acotando las consultas para filtros operativos sin cargar la torre de control
+ * salvo en los filtros que dependen de historial de ventas (`dormidos`, `clase-a`).
+ */
 export async function listarCatalogoProductos(
   opciones: OpcionesLista = { pagina: 1, tamano: TAMANO_PAGINA_DEFECTO, q: "" },
   filtroCrudo = "",
@@ -297,43 +588,16 @@ export async function listarCatalogoProductos(
   const categoria = normalizarCategoria(categoriaCruda);
   const q = limpiarBusqueda(opciones.q);
 
-  const [productosRes, torre] = await Promise.all([
-    paginarConsultaCatalogo(supabase, q, categoria),
-    obtenerTorreControl(),
-  ]);
-
-  lanzarSiError(productosRes.error);
-
-  const referencias = prepararReferenciasTorre(torre);
-  const enriquecidos = (productosRes.data ?? []).map((producto) => enriquecerConTorre(producto, referencias));
-  const contadores = contarFiltros(enriquecidos);
-  const filtrados = enriquecidos.filter((producto) => cumpleFiltro(producto, filtro));
-  const resumen = resumirPagina(opciones.pagina, opciones.tamano, filtrados.length);
-  const inicio = (resumen.pagina - 1) * opciones.tamano;
-  const visibles = filtrados.slice(inicio, inicio + opciones.tamano);
-
-  return {
-    filas: await completarFilasVisibles(supabase, visibles),
-    resumen,
-    contadores,
-    filtro,
-    categoria,
-  };
-}
-
-function paginarConsultaCatalogo(supabase: ClienteSupabase, q: string, categoria: string) {
-  return paginarConsulta((inicio, fin) => {
-    let consulta = supabase.from("productos").select(CAMPOS_PRODUCTO);
-
-    if (q) {
-      const patron = patronIlike(q);
-      consulta = consulta.or(`nombre.ilike.${patron},referencia.ilike.${patron}`);
-    }
-    if (categoria === SIN_CATEGORIA) consulta = consulta.is("categoria_id", null);
-    else if (categoria) consulta = consulta.eq("categoria_id", categoria);
-
-    return consulta.order("nombre").order("id").range(inicio, fin).returns<ProductoBaseCatalogo[]>();
-  });
+  if (filtro === "todos" || filtro === "agotados") {
+    return listarPaginaDirecta(supabase, opciones, filtro, q, categoria);
+  }
+  if (filtro === "bajo-minimo") {
+    return listarPorBajoMinimo(supabase, opciones, q, categoria);
+  }
+  if (filtro === "alerta-margen") {
+    return listarPorAlertaMargen(supabase, opciones, q, categoria);
+  }
+  return listarPorTorre(supabase, opciones, filtro, q, categoria);
 }
 
 function puedeEscribir(rol: string | null): boolean {

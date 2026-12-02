@@ -158,6 +158,32 @@ describe("ProductosCliente", () => {
     expect(contenedor.textContent).toContain("1 mínimo de inventario guardado.");
   });
 
+  it("oculta el badge de conteo en pills aún no calculados", async () => {
+    const contenedor = document.createElement("div");
+    document.body.appendChild(contenedor);
+    const root = createRoot(contenedor);
+    await act(async () => {
+      root.render(
+        <ProductosCliente
+          productos={[producto(PRODUCTO, "Cemento")]}
+          resumen={{ pagina: 1, totalPaginas: 1, inicio: 1, fin: 1, total: 1 }}
+          params={{ filtro: "todos" }}
+          opciones={{ pagina: 1, tamano: 25, q: "" }}
+          categorias={[]}
+          contadores={{ todos: 1, agotados: 0, bajoMinimo: null, alertaMargen: null, dormidos: null, claseA: null }}
+          filtro="todos"
+          categoria=""
+          puedeEditar={true}
+        />,
+      );
+    });
+    raices.push({ root, contenedor });
+
+    const pillDormidos = [...contenedor.querySelectorAll("a")].find((a) => a.textContent?.includes("Dormidos"));
+    expect(pillDormidos?.textContent?.trim()).toBe("Dormidos");
+    expect(pillDormidos?.querySelector("span")).toBeNull();
+  });
+
   it("un lector no ve el modo de edición de mínimos", async () => {
     const contenedor = await renderizar(false);
 
