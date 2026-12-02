@@ -13,6 +13,16 @@
 - **Re-clonado Producción → Pruebas:** `node scripts/clonar-prod-a-pruebas.mjs --confirm` (lee producción en modo solo lectura y escribe solo en `xjwxnuwrjwymufvijbeg`). Credenciales CLI separadas: `/root/.supabase-pruebas.env` para pruebas y `/root/.supabase.env` para producción (`chmod 600`; **nunca** pedir token por chat, commitearlas ni usar `/root/NEXO-CONTABLE/.env.local` ni el proyecto `qadkuyyysjwtbxbzgimn`). CLI Supabase **v3.5.0**.
 - **Variables receptoras OXYMAT en Vercel Production:** configuradas como secretos de plataforma tras `ERR-015`. Nunca imprimir ni copiar valores.
 
+## Bloque activo cerrado en `develop` (02-12-2026 — Optimización de rendimiento)
+
+- **HEAD `develop`:** `575a5b9` (29 commits adelante de `origin/develop`; sin push). Olas 1 y 2 del plan `docs/planes/2026-12-02-optimizacion-rendimiento-erp.md` integradas con Verifier `[accepted]`.
+- **Ola 1:** saldos precalculados (`cuenta_saldos`/mensuales, triggers y backfill), RPCs Bancos y paginación real de servidor en ficha de banco.
+- **Ola 2:** widgets de Inicio por RPC, Torre de Inventario agregada en SQL y POS con SSR ligero (1–2 contactos) + sincronización de clientes en segundo plano preservando IndexedDB/offline.
+- **Validación integrada:** `typecheck` rc=0, `check` rc=0 (171 warnings preexistentes), `test` 2353 passed/3 skipped, `build` rc=0. pgTAP nuevas verdes: `saldos_precalculados` 58/58, `perf_inicio_widgets` 24/24, `perf_inventario_torre` 16/16. La suite pgTAP completa sigue fallando solo por baseline preexistente `kardex_recosteo_test.sql` tests 41/56/60, reproducido en base.
+- **Preview:** reiniciado y HTTP 200. Capturas finales claro/oscuro/móvil sin errores en `/root/referencias/capturas-terminadas/2026-12-02-perf-ola2-final/` para `/dashboard`, `/dashboard/inventario`, `/pos` y `/dashboard/bancos`.
+- **Migraciones:** aplicadas y registradas solo en `OXYMAT-PRUEBAS`: `20261202185443`, `20261202205717`, `20261202205718`. Verificación solo lectura en producción: ninguna de esas 3 migraciones ni las 5 RPCs nuevas existe/registrada allí. Producción requiere auditoría pre-`main` + OK explícito de Waldy antes de aplicar/push.
+- **No medido/pendiente:** latencia antes/después real `not measured`; venta POS offline interactiva completa `not measured`; posible hydration mismatch preexistente en `/dashboard/bancos` (`TextoTruncado`/`Tooltip`) fuera de ownership.
+
 ## Bloque cerrado hoy (02-12-2026 — Olas 1 y 2 en `develop`)
 
 1. **Marca OXYMAT:** logo oficial (`public/marca/logo-oxymat.png` + `empresa.logo_url`) y color `#ee6c22` en todo ERP/POS/PDF/exportaciones + candado `src/lib/marca-oxymat.test.ts`.
