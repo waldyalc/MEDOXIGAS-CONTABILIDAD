@@ -1250,9 +1250,19 @@ try {
     if (!/^[a-z0-9]{10,32}$/.test(PROD_REF) || !/^[a-z0-9]{10,32}$/.test(TEST_REF)) {
       fallar("los project refs de origen o destino tienen formato inválido");
     }
-    if (TEST_REF === PROD_REF_DEFECTO || TEST_REF === NEXO_REF_PROHIBIDO || TEST_REF === PROD_REF) {
+    if (PROD_REF === NEXO_REF_PROHIBIDO || PROD_REF !== PROD_REF_DEFECTO) {
       fallar(
-        `guarda de seguridad: destino prohibido (${TEST_REF}); solo se puede escribir en un proyecto de pruebas aislado`,
+        `guarda de seguridad: origen no autorizado (${PROD_REF}); solo se permite leer desde producción OXYMAT (${PROD_REF_DEFECTO})`,
+      );
+    }
+    if (
+      TEST_REF === PROD_REF_DEFECTO ||
+      TEST_REF === NEXO_REF_PROHIBIDO ||
+      TEST_REF === PROD_REF ||
+      TEST_REF !== TEST_REF_DEFECTO
+    ) {
+      fallar(
+        `guarda de seguridad: destino prohibido (${TEST_REF}); solo se permite escribir en OXYMAT-PRUEBAS (${TEST_REF_DEFECTO})`,
       );
     }
 

@@ -114,6 +114,13 @@ supabase start        # levanta la pila local (Docker)
 supabase db reset     # opcional: reaplica migraciones desde cero
 supabase test db      # pgTAP: supabase/tests/*_test.sql (hace rollback solo)
 pnpm db:types         # regenera src/lib/supabase/types.ts tras cada migración
+```
+
+## Clonado remoto controlado (producción → pruebas)
+
+Único comando autorizado para refrescar el remoto de pruebas desde producción (100% solo lectura en `ljfdhrnvlsfaweuvnqxz`; escribe únicamente en `xjwxnuwrjwymufvijbeg` y exige `--confirm`):
+
+```bash
 node scripts/clonar-prod-a-pruebas.mjs --confirm  # re-clona producción → OXYMAT-PRUEBAS
 ```
 
