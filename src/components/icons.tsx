@@ -77,6 +77,7 @@ import {
   IconFiles,
   IconFileText,
   IconFilter,
+  IconFlask,
   IconFolderOpen,
   IconGitFork,
   IconHash,
@@ -919,4 +920,7 @@ export function TablerBriefcase(props: PropsIcono) {
 }
 export function TablerStar(props: PropsIcono) {
   return <IconStar stroke={1.5} {...props} />;
+}
+export function Flask(props: PropsIcono) {
+  return <IconFlask stroke={1.5} {...props} />;
 }
