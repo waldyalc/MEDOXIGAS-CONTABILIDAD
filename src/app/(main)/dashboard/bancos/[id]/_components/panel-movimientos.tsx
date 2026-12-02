@@ -7,9 +7,8 @@ import { useRouter } from "next/navigation";
 
 import { DatePicker } from "@/components/date-picker";
 import { Enlace } from "@/components/enlace";
-import { usePagina } from "@/components/ficha/ficha-ui";
 import { ChevronDown, Eye, Landmark, ListFilter, MoreVertical, Printer, RefreshCw } from "@/components/icons";
-import { PaginadorLocal } from "@/components/listas/paginador-local";
+import { BarraPaginacionAlegra } from "@/components/listas/barra-paginacion";
 import { type ColumnaLista, PillEstado, TablaLista, TarjetaLista } from "@/components/listas/tabla-lista";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -24,7 +23,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { MovimientoBanco } from "@/lib/bancos/movimientos";
 import { rutaContacto } from "@/lib/enlaces";
 import { formatoDia } from "@/lib/formato";
-import { TAMANOS_PAGINA } from "@/lib/listas/parametros";
+import { type ParametrosLista, type ResumenPagina, TAMANOS_PAGINA, urlLista } from "@/lib/listas/parametros";
 import { formatearRd } from "@/lib/reportes/dinero";
 
 interface Props {
@@ -32,39 +31,63 @@ interface Props {
   movimientos: MovimientoBanco[];
   desde: string;
   hasta: string;
+  params: ParametrosLista;
+  resumen: ResumenPagina;
+  tamano: number;
   puedeEscribir: boolean;
 }
 
-/** Tabla de movimientos de la ficha con barra Filtrar/Actualizar y paginación local. */
-export function PanelMovimientos({ cuentaId, movimientos, desde, hasta, puedeEscribir }: Props) {
+/** Tabla de movimientos de la ficha con barra Filtrar/Actualizar y paginación en servidor. */
+export function PanelMovimientos({
+  cuentaId,
+  movimientos,
+  desde,
+  hasta,
+  params,
+  resumen,
+  tamano,
+  puedeEscribir,
+}: Props) {
   const router = useRouter();
   const [fechaDesde, setFechaDesde] = useState(desde);
   const [fechaHasta, setFechaHasta] = useState(hasta);
-  const { pagina, setPagina, porPagina, setPorPagina } = usePagina(movimientos.length, 10);
-  const visibles = movimientos.slice(pagina * porPagina, (pagina + 1) * porPagina);
   const hayFiltro = desde !== "" || hasta !== "";
+  const base = `/dashboard/bancos/${cuentaId}`;
 
   function enlaceAsiento(asientoId: string): string {
-    const parametros = new URLSearchParams();
-    if (desde) parametros.set("desde", desde);
-    if (hasta) parametros.set("hasta", hasta);
-    parametros.set("asiento", asientoId);
-    return `?${parametros.toString()}#seccion-asiento`;
+    return `${urlLista(base, params, { asiento: asientoId })}#seccion-asiento`;
+  }
+
+  function hrefPagina(destino: number): string {
+    return urlLista(base, params, { pagina: String(destino) });
+  }
+
+  function irPagina(destino: number) {
+    if (destino === resumen.pagina) return;
+    router.push(hrefPagina(destino), { scroll: false });
+  }
+
+  function cambiarTamano(nuevoTamano: number) {
+    if (nuevoTamano === tamano) return;
+    router.push(urlLista(base, params, { tamano: String(nuevoTamano), pagina: null }), { scroll: false });
   }
 
   function aplicar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
-    const parametros = new URLSearchParams();
-    if (fechaDesde) parametros.set("desde", fechaDesde);
-    if (fechaHasta) parametros.set("hasta", fechaHasta);
-    const consulta = parametros.toString();
-    router.push(consulta ? `?${consulta}` : "?");
+    router.push(
+      urlLista(base, params, {
+        desde: fechaDesde || null,
+        hasta: fechaHasta || null,
+        pagina: null,
+        asiento: null,
+      }),
+    );
   }
 
   function limpiar() {
     setFechaDesde("");
     setFechaHasta("");
-    router.push("?");
+    router.push(urlLista(base, params, { desde: null, hasta: null, pagina: null, asiento: null }));
   }
 
   function acciones(movimiento: MovimientoBanco) {
@@ -231,7 +254,7 @@ export function PanelMovimientos({ cuentaId, movimientos, desde, hasta, puedeEsc
 
       <TablaLista
         columnas={columnas}
-        filas={visibles}
+        filas={movimientos}
         claveFila={(movimiento) => movimiento.id}
         filaHref={(movimiento) => movimiento.documento.href ?? enlaceAsiento(movimiento.asientoId)}
         vacio={{
@@ -260,15 +283,21 @@ export function PanelMovimientos({ cuentaId, movimientos, desde, hasta, puedeEsc
         }}
       />
 
-      <PaginadorLocal
-        total={movimientos.length}
-        pagina={pagina}
-        setPagina={setPagina}
-        porPagina={porPagina}
-        onCambiarPorPagina={setPorPagina}
-        opciones={TAMANOS_PAGINA}
-        etiqueta="movimientos"
-      />
+      {resumen.total > 0 ? (
+        <BarraPaginacionAlegra
+          pagina={resumen.pagina}
+          totalPaginas={resumen.totalPaginas}
+          inicio={resumen.inicio}
+          fin={resumen.fin}
+          total={resumen.total}
+          tamano={tamano}
+          opciones={TAMANOS_PAGINA}
+          onCambiarTamano={cambiarTamano}
+          onIrPagina={irPagina}
+          hrefPagina={hrefPagina}
+          sufijoRango="movimientos"
+        />
+      ) : null}
     </TarjetaLista>
   );
 }

@@ -16,17 +16,19 @@ import {
 } from "@/lib/enlaces";
 import { hoyRD } from "@/lib/facturacion/formato";
 import { obtenerSaldosCajaBanco } from "@/lib/reportes/saldos";
-import { consultarEnLotes } from "@/lib/supabase/lotes";
 import { paginarConsulta } from "@/lib/supabase/paginar";
 import { createClient } from "@/lib/supabase/server";
+import type { Database } from "@/lib/supabase/types";
 
 import {
   type ContrapartidaBanco,
   type CuentaLineaBanco,
-  calcularMovimientosBanco,
   type DocumentoVinculado,
   type LineaBanco,
   type MovimientoBanco,
+  resolverCuentaContable,
+  resolverEstadoMovimiento,
+  resolverTerceroMovimiento,
   type TerceroVinculado,
 } from "./movimientos";
 import type { ConciliacionResumen, CuentaBanco, CuentaSeleccion } from "./tipos";
@@ -647,6 +649,19 @@ async function cargarLineasConciliadas(
   return new Set((data ?? []).map((fila) => fila.asiento_linea_id).filter((id) => propias.has(id)));
 }
 
+async function cargarLineasConciliadasVisibles(cliente: Cliente, lineaIds: readonly string[]): Promise<Set<string>> {
+  if (lineaIds.length === 0) return new Set();
+
+  const { data, error } = await cliente
+    .from("conciliacion_movimientos")
+    .select("asiento_linea_id")
+    .in("asiento_linea_id", [...lineaIds])
+    .returns<ConciliacionMovimientoFila[]>();
+
+  if (error) throw new Error(error.message);
+  return new Set((data ?? []).map((fila) => fila.asiento_linea_id));
+}
+
 async function cargarAsientosPorIds(cliente: Cliente, ids: readonly string[]): Promise<Map<string, AsientoFila>> {
   const { data, error } = await consultarEnLotesParalelo(ids, (lote) =>
     cliente
@@ -763,6 +778,30 @@ export async function cargarLineasCuenta(cliente: Cliente, cuentaId: string, has
     .sort((a, b) => a.fecha.localeCompare(b.fecha) || a.asientoNumero - b.asientoNumero || a.id.localeCompare(b.id));
 }
 
+type FilaMovimientoPagina = Database["public"]["Functions"]["bancos_movimientos_pagina"]["Returns"][number];
+
+interface CuentaDetalleFila {
+  id: string;
+  codigo: string;
+  nombre: string;
+  tipo_banco: string | null;
+  numero_cuenta: string | null;
+  descripcion: string | null;
+  es_caja_banco: boolean;
+  tipo: string;
+  naturaleza: string;
+  padre_id: string | null;
+  acepta_movimientos: boolean;
+  activa: boolean;
+}
+
+export interface OpcionesDetalleCuentaBanco {
+  desde?: string;
+  hasta?: string;
+  pagina?: number;
+  tamano?: number;
+}
+
 export interface DetalleCuentaBanco {
   cuenta: {
     id: string;
@@ -778,11 +817,15 @@ export interface DetalleCuentaBanco {
     activa: boolean;
   };
   saldoActualCentavos: number;
+  saldoCorteCentavos: number;
   movimientos: MovimientoBanco[];
   saldoCentavos: number;
   totalEntradasCentavos: number;
   totalSalidasCentavos: number;
   tieneMovimientos: boolean;
+  totalFilas: number;
+  pagina: number;
+  tamano: number;
 }
 
 function centavosSaldo(valor: number | string | null | undefined): number {
@@ -791,13 +834,196 @@ function centavosSaldo(valor: number | string | null | undefined): number {
   return Number.isFinite(numero) ? Math.round(numero * 100) : 0;
 }
 
+function enteroPositivo(valor: number | undefined, defecto: number): number {
+  if (valor == null || !Number.isSafeInteger(valor) || valor < 1) return defecto;
+  return valor;
+}
+
+function enteroNoNegativo(valor: number | string | null | undefined): number {
+  const numero = Number(valor ?? 0);
+  return Number.isFinite(numero) ? Math.max(0, Math.trunc(numero)) : 0;
+}
+
+async function enriquecerMovimientosPagina(
+  cliente: Cliente,
+  cuenta: CuentaLineaBanco,
+  filas: readonly FilaMovimientoPagina[],
+): Promise<MovimientoBanco[]> {
+  if (filas.length === 0) return [];
+
+  const asientosPorId = new Map<string, AsientoFila>();
+  for (const fila of filas) {
+    if (asientosPorId.has(fila.asiento_id)) continue;
+    asientosPorId.set(fila.asiento_id, {
+      id: fila.asiento_id,
+      numero: fila.asiento_numero,
+      fecha: fila.fecha,
+      descripcion: fila.asiento_descripcion,
+      origen_tipo: fila.origen_tipo,
+      origen_id: fila.origen_id,
+    });
+  }
+
+  const asientos = [...asientosPorId.values()];
+  const lineaIds = filas.map((fila) => fila.linea_id);
+  const contactoIds = [...new Set(filas.flatMap((fila) => (fila.contacto_id ? [fila.contacto_id] : [])))];
+
+  const [documentos, contrapartidasPorAsiento, lineasConciliadas, contactosPorId] = await Promise.all([
+    cargarDocumentos(cliente, asientos),
+    cargarContrapartidas(
+      cliente,
+      asientos.map((asiento) => asiento.id),
+    ),
+    cargarLineasConciliadasVisibles(cliente, lineaIds),
+    cargarContactosPorIds(cliente, contactoIds),
+  ]);
+
+  return filas.map((fila) => {
+    const contacto = fila.contacto_id ? (contactosPorId.get(fila.contacto_id) ?? null) : null;
+    const linea: LineaBanco = {
+      id: fila.linea_id,
+      asientoId: fila.asiento_id,
+      asientoNumero: fila.asiento_numero,
+      asientoDescripcion: fila.asiento_descripcion,
+      origenTipo: fila.origen_tipo,
+      fecha: fila.fecha,
+      descripcion: fila.descripcion,
+      debito: fila.debito,
+      credito: fila.credito,
+      cuenta,
+      documento: documentos.get(fila.asiento_id) ?? { etiqueta: "Documento", href: null },
+      contactoLinea: contactoVinculado(contacto),
+      contrapartidas: (contrapartidasPorAsiento.get(fila.asiento_id) ?? []).filter(
+        (contrapartida) => contrapartida.id !== fila.linea_id,
+      ),
+      conciliado: lineasConciliadas.has(fila.linea_id),
+    };
+    const cuentaContable = resolverCuentaContable(linea);
+
+    return {
+      id: linea.id,
+      asientoId: linea.asientoId,
+      asientoNumero: linea.asientoNumero,
+      fecha: linea.fecha,
+      descripcion: linea.descripcion,
+      documento: linea.documento,
+      tercero: resolverTerceroMovimiento(linea),
+      conciliado: linea.conciliado,
+      cuentaContableResumen: cuentaContable.resumen,
+      cuentaContableDetalle: cuentaContable.detalle,
+      estado: resolverEstadoMovimiento(linea),
+      entradaCentavos: centavosSaldo(fila.debito),
+      salidaCentavos: centavosSaldo(fila.credito),
+      saldoCentavos: centavosSaldo(fila.saldo_posterior),
+    };
+  });
+}
+
+interface ParametrosMovimientosRpc {
+  cliente: Cliente;
+  cuentaId: string;
+  desde?: string;
+  hasta?: string;
+  limite: number;
+  desplazamiento: number;
+}
+
+async function consultarMovimientosRpc({
+  cliente,
+  cuentaId,
+  desde,
+  hasta,
+  limite,
+  desplazamiento,
+}: ParametrosMovimientosRpc): Promise<FilaMovimientoPagina[]> {
+  const { data, error } = await cliente.rpc("bancos_movimientos_pagina", {
+    p_cuenta_id: cuentaId,
+    p_desde: desde,
+    p_hasta: hasta,
+    p_limit: limite,
+    p_offset: desplazamiento,
+  });
+
+  if (error) throw new Error(error.message);
+  return data ?? [];
+}
+
+interface PaginaMovimientosRpc {
+  filas: FilaMovimientoPagina[];
+  pagina: number;
+  filaFiltrada: FilaMovimientoPagina | undefined;
+}
+
+async function consultarPaginaMovimientos(
+  cliente: Cliente,
+  cuentaId: string,
+  desde: string | undefined,
+  hasta: string | undefined,
+  paginaPedida: number,
+  tamano: number,
+): Promise<PaginaMovimientosRpc> {
+  const filas = await consultarMovimientosRpc({
+    cliente,
+    cuentaId,
+    desde,
+    hasta,
+    limite: tamano,
+    desplazamiento: (paginaPedida - 1) * tamano,
+  });
+  if (filas.length > 0) return { filas, pagina: paginaPedida, filaFiltrada: filas[0] };
+  if (paginaPedida === 1) return { filas, pagina: paginaPedida, filaFiltrada: undefined };
+
+  const primeras = await consultarMovimientosRpc({ cliente, cuentaId, desde, hasta, limite: 1, desplazamiento: 0 });
+  const filaPrimera = primeras[0];
+  const totalFilas = enteroNoNegativo(filaPrimera?.total_filas);
+  const ultimaPagina = Math.max(1, Math.ceil(totalFilas / tamano));
+  if (totalFilas === 0 || paginaPedida <= ultimaPagina) {
+    return { filas, pagina: paginaPedida, filaFiltrada: filaPrimera };
+  }
+
+  const corregidas = await consultarMovimientosRpc({
+    cliente,
+    cuentaId,
+    desde,
+    hasta,
+    limite: tamano,
+    desplazamiento: (ultimaPagina - 1) * tamano,
+  });
+  return { filas: corregidas, pagina: ultimaPagina, filaFiltrada: corregidas[0] ?? filaPrimera };
+}
+
+interface MetadatosMovimientosRpc {
+  filaCorte: FilaMovimientoPagina | undefined;
+  filaCuenta: FilaMovimientoPagina | undefined;
+}
+
+async function completarMetadatosMovimientos(
+  cliente: Cliente,
+  cuentaId: string,
+  hasta: string | undefined,
+  filas: readonly FilaMovimientoPagina[],
+  filaFiltrada: FilaMovimientoPagina | undefined,
+): Promise<MetadatosMovimientosRpc> {
+  if (filas.length > 0 || filaFiltrada != null) return { filaCorte: filaFiltrada, filaCuenta: filaFiltrada };
+
+  const corte = await consultarMovimientosRpc({ cliente, cuentaId, hasta, limite: 1, desplazamiento: 0 });
+  const filaCorte = corte[0];
+  if (filaCorte != null) return { filaCorte, filaCuenta: filaCorte };
+
+  const cuentaMovimientos = await consultarMovimientosRpc({ cliente, cuentaId, limite: 1, desplazamiento: 0 });
+  return { filaCorte: undefined, filaCuenta: cuentaMovimientos[0] };
+}
+
 export async function getDetalleCuentaBanco(
   id: string,
-  desde?: string,
-  hasta?: string,
+  opciones: OpcionesDetalleCuentaBanco = {},
 ): Promise<DetalleCuentaBanco | null> {
   if (!z.uuid().safeParse(id).success) return null;
 
+  const desde = opciones.desde;
+  const hasta = opciones.hasta;
+  const tamano = enteroPositivo(opciones.tamano, 10);
+  const paginaPedida = enteroPositivo(opciones.pagina, 1);
   const cliente = await createClient();
   const { data: cuenta, error } = await cliente
     .from("cuentas")
@@ -806,28 +1032,23 @@ export async function getDetalleCuentaBanco(
     )
     .eq("id", id)
     .maybeSingle()
-    .returns<{
-      id: string;
-      codigo: string;
-      nombre: string;
-      tipo_banco: string | null;
-      numero_cuenta: string | null;
-      descripcion: string | null;
-      es_caja_banco: boolean;
-      tipo: string;
-      naturaleza: string;
-      padre_id: string | null;
-      acepta_movimientos: boolean;
-      activa: boolean;
-    } | null>();
+    .returns<CuentaDetalleFila | null>();
 
   if (error) throw new Error(error.message);
   if (!cuenta?.es_caja_banco) return null;
 
-  const [lineas, saldos] = await Promise.all([cargarLineasCuenta(cliente, id, hasta), obtenerSaldosCajaBanco()]);
-  if (saldos.error) throw new Error(saldos.error);
-
-  const saldoActual = saldos.filas.find((fila) => fila.cuenta_id === id);
+  const resultado = await consultarPaginaMovimientos(cliente, id, desde, hasta, paginaPedida, tamano);
+  const { filaCorte, filaCuenta } = await completarMetadatosMovimientos(
+    cliente,
+    id,
+    hasta,
+    resultado.filas,
+    resultado.filaFiltrada,
+  );
+  const cuentaLinea = { id: cuenta.id, codigo: cuenta.codigo, nombre: cuenta.nombre };
+  const movimientos = await enriquecerMovimientosPagina(cliente, cuentaLinea, resultado.filas);
+  const saldoCorteCentavos = filaCorte ? centavosSaldo(filaCorte.saldo_corte) : 0;
+  const filaFiltrada = resultado.filaFiltrada;
 
   return {
     cuenta: {
@@ -843,9 +1064,19 @@ export async function getDetalleCuentaBanco(
       aceptaMovimientos: cuenta.acepta_movimientos,
       activa: cuenta.activa,
     },
-    saldoActualCentavos: centavosSaldo(saldoActual?.saldo),
-    tieneMovimientos: lineas.length > 0,
-    ...calcularMovimientosBanco(lineas, desde, hasta),
+    saldoActualCentavos: centavosSaldo(
+      filaFiltrada?.saldo_actual ?? filaCorte?.saldo_actual ?? filaCuenta?.saldo_actual,
+    ),
+    saldoCorteCentavos,
+    movimientos,
+    saldoCentavos: saldoCorteCentavos,
+    totalEntradasCentavos: centavosSaldo(filaFiltrada?.total_entradas),
+    totalSalidasCentavos: centavosSaldo(filaFiltrada?.total_salidas),
+    tieneMovimientos:
+      filaFiltrada?.tiene_movimientos ?? filaCorte?.tiene_movimientos ?? filaCuenta?.tiene_movimientos ?? false,
+    totalFilas: enteroNoNegativo(filaFiltrada?.total_filas),
+    pagina: resultado.pagina,
+    tamano,
   };
 }
 
@@ -968,26 +1199,10 @@ const NOMBRES_MES = [
   "Diciembre",
 ];
 
-interface AsientoFechaFila {
-  id: string;
-  fecha: string;
-}
-
-interface LineaIngresoGasto {
-  asiento_id: string;
-  debito: number;
-  credito: number;
-}
-
 /**
  * Entradas y salidas de las cuentas de caja/banco por mes, últimos 6 meses
  * (gráfica de la lista de bancos). Las transferencias entre cuentas propias
- * se excluyen: sumarían la misma plata como ingreso y como gasto.
- *
- * Se lee en dos pasos indexados: primero los asientos del rango (índice por
- * fecha) y luego solo sus líneas (índice asiento_id, cuenta_id). Filtrar
- * `asientos.fecha` desde `asiento_lineas` obligaba a recorrer el histórico
- * completo y agotaba el statement_timeout.
+ * se excluyen en la agregación precalculada de Postgres.
  */
 export async function getIngresosGastosMensual(): Promise<PuntoIngresosGastos[]> {
   const hoy = hoyRD();
@@ -1008,52 +1223,18 @@ export async function getIngresosGastosMensual(): Promise<PuntoIngresosGastos[]>
   }
 
   const cliente = await createClient();
-  const cuentas = await getCuentas();
-  const ids = cuentas.filter((cuenta) => cuenta.es_caja_banco && cuenta.activa).map((cuenta) => cuenta.id);
-  if (ids.length === 0) return puntos;
-
-  const desde = `${puntos[0]?.clave}-01`;
-  const { data: asientos, error: errorAsientos } = await paginarConsulta((inicio, fin) =>
-    cliente
-      .from("asientos")
-      .select("id, fecha")
-      .gte("fecha", desde)
-      .neq("origen_tipo", "transferencia")
-      .order("fecha", { ascending: true })
-      .order("id", { ascending: true })
-      .range(inicio, fin)
-      .returns<AsientoFechaFila[]>(),
-  );
-
-  if (errorAsientos) throw new Error(errorAsientos.message);
-  if (!asientos || asientos.length === 0) return puntos;
-
-  const fechaPorAsiento = new Map(asientos.map((asiento) => [asiento.id, asiento.fecha]));
-  const { data: lineas, error } = await consultarEnLotes(
-    asientos.map((asiento) => asiento.id),
-    (lote) =>
-      paginarConsulta((inicio, fin) =>
-        cliente
-          .from("asiento_lineas")
-          .select("asiento_id, debito, credito")
-          .in("asiento_id", lote)
-          .in("cuenta_id", ids)
-          .order("id")
-          .range(inicio, fin)
-          .returns<LineaIngresoGasto[]>(),
-      ),
-  );
+  const { data, error } = await cliente.rpc("bancos_ingresos_gastos_mensual", { p_meses: 6, p_hasta: hoy });
 
   if (error) throw new Error(error.message);
 
-  const porMes = new Map(puntos.map((punto) => [punto.clave, punto]));
-  for (const linea of lineas ?? []) {
-    const fecha = fechaPorAsiento.get(linea.asiento_id);
-    const punto = fecha ? porMes.get(fecha.slice(0, 7)) : undefined;
-    if (!punto) continue;
-    punto.ingresosCentavos += centavosSaldo(linea.debito);
-    punto.gastosCentavos += centavosSaldo(linea.credito);
-  }
-
-  return puntos;
+  const porClave = new Map((data ?? []).map((fila) => [fila.clave, fila]));
+  return puntos.map((punto) => {
+    const fila = porClave.get(punto.clave);
+    if (!fila) return punto;
+    return {
+      ...punto,
+      ingresosCentavos: centavosSaldo(fila.ingresos),
+      gastosCentavos: centavosSaldo(fila.gastos),
+    };
+  });
 }
