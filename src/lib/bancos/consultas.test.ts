@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({ createClient: vi.fn() }));
 
 vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.createClient }));
 
-const { getIngresosGastosMensual } = await import("./consultas");
+const { getDatosBancos, getIngresosGastosMensual } = await import("./consultas");
 
 type Fila = Record<string, unknown>;
 
@@ -92,6 +92,14 @@ const CUENTA_BANCO: Fila = {
   descripcion: null,
 };
 
+const CUENTA_INACTIVA: Fila = {
+  ...CUENTA_BANCO,
+  id: "cuenta-inactiva",
+  codigo: "1199",
+  nombre: "Caja histórica",
+  activa: false,
+};
+
 function filtro(consulta: Consulta | undefined, operacion: Filtro["operacion"], columna: string): unknown {
   return consulta?.filtros.find((item) => item.operacion === operacion && item.columna === columna)?.valor;
 }
@@ -111,13 +119,34 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe("getDatosBancos", () => {
+  test("descarta de la lista una cuenta inactiva aunque una RPC vieja la devuelva", async () => {
+    const consultas: Consulta[] = [];
+    const falso = clienteFalso({ cuentas: [CUENTA_BANCO, CUENTA_INACTIVA], conciliaciones: [] }, consultas);
+    mocks.createClient.mockResolvedValue({
+      from: falso.from,
+      rpc: vi.fn().mockResolvedValue({
+        data: [
+          { cuenta_id: "cuenta-banco", codigo: "1101", nombre: "Banco", saldo: 100 },
+          { cuenta_id: "cuenta-inactiva", codigo: "1199", nombre: "Caja histórica", saldo: 50 },
+        ],
+        error: null,
+      }),
+    });
+
+    const datos = await getDatosBancos();
+
+    expect(datos.cuentas.map((cuenta) => cuenta.id)).toEqual(["cuenta-banco"]);
+  });
+});
+
 describe("getIngresosGastosMensual", () => {
   test("consulta asientos por fecha antes de sus líneas, sin join asientos!inner", async () => {
     const consultas: Consulta[] = [];
     mocks.createClient.mockResolvedValue(
       clienteFalso(
         {
-          cuentas: [CUENTA_BANCO],
+          cuentas: [CUENTA_BANCO, CUENTA_INACTIVA],
           asientos: [{ id: "asiento-1", fecha: "2026-11-10" }],
           asiento_lineas: [{ asiento_id: "asiento-1", debito: 10, credito: 0 }],
         },

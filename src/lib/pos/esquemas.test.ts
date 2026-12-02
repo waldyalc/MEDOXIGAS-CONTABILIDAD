@@ -517,9 +517,18 @@ describe("esquemaTerminal", () => {
   };
 
   test("acepta una terminal válida con cuentas opcionales nulas", () => {
-    const resultado = esquemaTerminal.safeParse({ ...terminal, cuenta_tarjeta_debito_id: "" });
+    const resultado = esquemaTerminal.safeParse({ ...terminal, cuenta_tarjeta_debito_id: "", cuenta_cierre_id: "" });
     expect(resultado.success).toBe(true);
-    if (resultado.success) expect(resultado.data.cuenta_tarjeta_debito_id).toBeNull();
+    if (resultado.success) {
+      expect(resultado.data.cuenta_tarjeta_debito_id).toBeNull();
+      expect(resultado.data.cuenta_cierre_id).toBeNull();
+    }
+  });
+
+  test("rechaza una cuenta destino de cierre inválida", () => {
+    expect(errorDe(esquemaTerminal.safeParse({ ...terminal, cuenta_cierre_id: "123" }))).toBe(
+      "La cuenta destino de cierre no es válida.",
+    );
   });
 
   test("el nombre es obligatorio", () => {

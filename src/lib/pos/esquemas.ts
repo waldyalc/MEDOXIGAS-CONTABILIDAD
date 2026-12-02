@@ -164,6 +164,7 @@ export const esquemaTerminal = z.object({
   cuenta_tarjeta_debito_id: uuidNulo("La cuenta de tarjeta de débito no es válida."),
   cuenta_tarjeta_credito_id: uuidNulo("La cuenta de tarjeta de crédito no es válida."),
   cuenta_transferencia_id: uuidNulo("La cuenta de transferencia no es válida."),
+  cuenta_cierre_id: uuidNulo("La cuenta destino de cierre no es válida."),
   numeracion_defecto_id: z.uuid("Selecciona la numeración de la terminal."),
   lista_precio_defecto_id: uuidNulo("La lista de precios no es válida."),
   contacto_defecto_id: z.uuid("Selecciona el contacto por defecto de la terminal."),
