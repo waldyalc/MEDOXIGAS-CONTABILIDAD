@@ -150,6 +150,18 @@ export function ResumenTurno({ vista, acciones }: { vista: ResumenTurnoVista; ac
         ) : null}
       </div>
 
+      {vista.asiento_apertura ? (
+        <div className="border-border bg-card rounded-xl border px-4 py-3 text-sm">
+          <p className="font-medium">Traslado automático de apertura</p>
+          <p className="text-muted-foreground">
+            La base inicial salió de {vista.terminal.cuenta_cierre_nombre ?? "la cuenta de tesorería"}.{" "}
+            <Enlace href={rutaAsiento(vista.asiento_apertura.id)} prefetch={false}>
+              Ver asiento No {vista.asiento_apertura.numero}
+            </Enlace>
+          </p>
+        </div>
+      ) : null}
+
       {vista.asiento_traslado ? (
         <div className="border-border bg-card rounded-xl border px-4 py-3 text-sm">
           <p className="font-medium">Traslado automático al cierre</p>

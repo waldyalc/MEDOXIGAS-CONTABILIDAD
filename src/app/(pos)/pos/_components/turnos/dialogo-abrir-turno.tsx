@@ -17,8 +17,10 @@ import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
-import { abrirTurno } from "@/lib/pos/acciones";
-import type { AperturaTurnoPOS } from "@/lib/pos/tipos";
+import { formatoMoneda } from "@/lib/facturacion/formato";
+import { abrirTurno, obtenerTesoreriaTerminal } from "@/lib/pos/acciones";
+import { compararMontos } from "@/lib/pos/calculo";
+import type { AperturaTurnoPOS, TesoreriaTerminalPOS } from "@/lib/pos/tipos";
 
 import { capitalizar, textoAMonto } from "../formato-pos";
 
@@ -31,7 +33,7 @@ export function DialogoAbrirTurno({
 }: {
   abierto: boolean;
   onCerrar: () => void;
-  terminal: { id: string; nombre: string };
+  terminal: { id: string; nombre: string; cuenta_cierre_id?: string | null; cuenta_cierre_nombre?: string | null };
   turnoActual: number | null;
   onAbierto: (datos: AperturaTurnoPOS) => void;
 }) {
@@ -39,13 +41,35 @@ export function DialogoAbrirTurno({
   const [observaciones, setObservaciones] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const [tesoreria, setTesoreria] = useState<TesoreriaTerminalPOS | null>(null);
+
+  const cuentaCierreId = terminal.cuenta_cierre_id;
+  const cuentaCierreNombre = terminal.cuenta_cierre_nombre;
 
   useEffect(() => {
     if (!abierto) return;
     setBase("0.00");
     setObservaciones("");
     setError(null);
-  }, [abierto]);
+    setTesoreria({ cuenta_cierre_id: cuentaCierreId ?? null, cuenta_cierre_nombre: cuentaCierreNombre ?? null });
+
+    if (cuentaCierreId === null || (cuentaCierreId !== undefined && cuentaCierreNombre)) return;
+
+    let vigente = true;
+    void obtenerTesoreriaTerminal(terminal.id)
+      .then((resultado) => {
+        if (vigente && resultado.ok) setTesoreria(resultado.data);
+      })
+      .catch(() => undefined);
+
+    return () => {
+      vigente = false;
+    };
+  }, [abierto, terminal.id, cuentaCierreId, cuentaCierreNombre]);
+
+  const baseDecimal = textoAMonto(base);
+  const basePositiva = baseDecimal !== null && compararMontos(baseDecimal, "0") > 0;
+  const tieneTesoreria = Boolean(tesoreria?.cuenta_cierre_id);
 
   async function abrir() {
     const monto = textoAMonto(base);
@@ -109,9 +133,20 @@ export function DialogoAbrirTurno({
               />
             </InputGroup>
             <p className="text-muted-foreground text-xs">
-              Es el efectivo que ya está en el cajón. No genera asiento contable.
+              {tieneTesoreria
+                ? "Si la base es mayor a cero, saldrá automáticamente del fondo de tesorería configurado. Al cerrar, todo el efectivo contado volverá a esa cuenta."
+                : "Es el efectivo que ya está en el cajón. Sin fondo de tesorería configurado no genera traslado de apertura."}
             </p>
           </div>
+
+          {tieneTesoreria && basePositiva && baseDecimal ? (
+            <Alert>
+              <AlertDescription>
+                Al abrir, {formatoMoneda(baseDecimal)} se trasladarán automáticamente desde{" "}
+                {tesoreria?.cuenta_cierre_nombre ?? "el fondo de tesorería"} hacia el cajón de esta terminal.
+              </AlertDescription>
+            </Alert>
+          ) : null}
 
           <div className="flex flex-col gap-1">
             <Label htmlFor="observaciones-turno">Observaciones</Label>
