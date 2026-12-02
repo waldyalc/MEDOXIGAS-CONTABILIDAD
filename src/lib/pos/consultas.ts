@@ -67,14 +67,10 @@ export class ErrorPOS extends Error {
   }
 }
 
-const COLUMNAS_TERMINAL =
-  "id, nombre, almacen_id, cuenta_efectivo_id, cuenta_tarjeta_debito_id, cuenta_tarjeta_credito_id, " +
-  "cuenta_transferencia_id, cuenta_cierre_id, numeracion_defecto_id, lista_precio_defecto_id, contacto_defecto_id, " +
-  "centro_costo_id, plantilla_ticket, activa, creado_en, actualizado_en";
-
-const COLUMNAS_TURNO =
-  "id, numero, terminal_id, abierto_por, cerrado_por, abierto_en, cerrado_en, estado, base_inicial, " +
-  "efectivo_esperado, efectivo_real, diferencia, asiento_diferencia_id, asiento_traslado_id, observaciones";
+// `select("*")` mantiene compatibilidad pre y post-migración para columnas aditivas como
+// `pos_terminales.cuenta_cierre_id` y `pos_turnos.asiento_traslado_id`.
+const COLUMNAS_TERMINAL = "*";
+const COLUMNAS_TURNO = "*";
 
 /** Todas las terminales, activas e inactivas, ordenadas por nombre. */
 export async function getTerminales(): Promise<TerminalPOS[]> {

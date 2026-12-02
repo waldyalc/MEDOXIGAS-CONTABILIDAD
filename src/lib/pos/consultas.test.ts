@@ -103,7 +103,7 @@ describe("getTerminales", () => {
 
     const terminales = await getTerminales();
 
-    expect(consulta.select).toHaveBeenCalledWith(expect.stringContaining("cuenta_cierre_id"));
+    expect(consulta.select).toHaveBeenCalledWith("*");
     expect(terminales).toHaveLength(1);
     expect(terminales[0]?.nombre).toBe("Caja 1");
     expect(terminales[0]?.cuenta_cierre_id).toBe(ID_CUENTA);
