@@ -18,18 +18,30 @@ import { listarOpcionesCuenta } from "@/lib/contabilidad/consultas";
 import type { CuentaEditable } from "@/lib/contabilidad/validacion";
 import { getEmpresa } from "@/lib/facturacion/consultas";
 import { hoyRD } from "@/lib/facturacion/formato";
+import {
+  leerPagina,
+  leerTamanoConDefecto,
+  leerTexto,
+  type ParametrosLista,
+  resumirPagina,
+} from "@/lib/listas/parametros";
 import { formatearRd } from "@/lib/reportes/dinero";
 
 import { AccionesCuenta } from "./_components/acciones-cuenta";
 import { PanelMovimientos } from "./_components/panel-movimientos";
 import { SeccionAsiento } from "./_components/seccion-asiento";
 
+function textoOpcional(texto: string): string | undefined {
+  if (texto === "") return undefined;
+  return texto;
+}
+
 export default async function Page({
   params,
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ desde?: string; hasta?: string; asiento?: string }>;
+  searchParams: Promise<ParametrosLista>;
 }) {
   const { id } = await params;
   const busqueda = await searchParams;
@@ -37,10 +49,15 @@ export default async function Page({
   const rol = await getRol();
   if (rol == null) redirect("/unauthorized");
 
-  const desde = normalizarFecha(busqueda.desde);
-  const hasta = normalizarFecha(busqueda.hasta);
+  const textoDesde = leerTexto(busqueda, "desde");
+  const textoHasta = leerTexto(busqueda, "hasta");
+  const textoAsiento = leerTexto(busqueda, "asiento");
+  const desde = normalizarFecha(textoOpcional(textoDesde));
+  const hasta = normalizarFecha(textoOpcional(textoHasta));
+  const pagina = leerPagina(busqueda);
+  const tamano = leerTamanoConDefecto(busqueda, 10);
   const [detalle, empresa, opciones, cuentasCajaBanco] = await Promise.all([
-    getDetalleCuentaBanco(id, desde, hasta),
+    getDetalleCuentaBanco(id, { desde, hasta, pagina, tamano }),
     getEmpresa(),
     listarOpcionesCuenta(),
     getCuentasCajaBanco(),
@@ -49,10 +66,11 @@ export default async function Page({
 
   const { cuenta } = detalle;
   const puedeEscribir = rol !== "lector";
+  const resumenMovimientos = resumirPagina(detalle.pagina, detalle.tamano, detalle.totalFilas);
 
-  // Asiento del movimiento elegido en la tabla (?asiento=) o del más reciente del período.
+  // Asiento del movimiento elegido en la tabla (?asiento=) o del primero visible en la página.
   const reciente = detalle.movimientos[0] ?? null;
-  const asiento = await resolverAsientoCuenta(detalle.movimientos, cuenta.id, busqueda.asiento);
+  const asiento = await resolverAsientoCuenta(detalle.movimientos, cuenta.id, textoOpcional(textoAsiento));
   const movimientoAsiento = detalle.movimientos.find((movimiento) => movimiento.asientoId === asiento?.id) ?? reciente;
 
   const editable: CuentaEditable = {
@@ -142,6 +160,9 @@ export default async function Page({
         movimientos={detalle.movimientos}
         desde={desde ?? ""}
         hasta={hasta ?? ""}
+        params={busqueda}
+        resumen={resumenMovimientos}
+        tamano={detalle.tamano}
         puedeEscribir={puedeEscribir}
       />
 

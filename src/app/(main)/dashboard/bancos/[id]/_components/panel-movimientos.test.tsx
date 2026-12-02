@@ -39,6 +39,41 @@ describe("tabla de movimientos de banco copia Alegra", () => {
   });
 });
 
+describe("paginación en servidor de movimientos de banco", () => {
+  it("la página pide por defecto la página 1 con tamaño 10 y calcula el resumen con total_filas", () => {
+    const pagina = readFileSync(
+      join(process.cwd(), "src", "app", "(main)", "dashboard", "bancos", "[id]", "page.tsx"),
+      "utf8",
+    );
+
+    expect(pagina).toContain("leerPagina(busqueda)");
+    expect(pagina).toContain("leerTamanoConDefecto(busqueda, 10)");
+    expect(pagina).toContain("getDetalleCuentaBanco(id, { desde, hasta, pagina, tamano })");
+    expect(pagina).toContain("resumirPagina(detalle.pagina, detalle.tamano, detalle.totalFilas)");
+  });
+
+  it("el panel navega por URL en vez de paginar una descarga local", () => {
+    expect(fuente).toContain("BarraPaginacionAlegra");
+    expect(fuente).toContain("filas={movimientos}");
+    expect(fuente).not.toContain("usePagina");
+    expect(fuente).not.toContain("PaginadorLocal");
+    expect(fuente).not.toContain("movimientos.slice(");
+  });
+
+  it("conserva filtros, tamaño y asiento al cambiar de página", () => {
+    expect(fuente).toContain("urlLista(base, params, { pagina: String(destino) })");
+    expect(fuente).toContain("urlLista(base, params, { asiento: asientoId })");
+    expect(fuente).toContain("urlLista(base, params, { tamano: String(nuevoTamano), pagina: null })");
+    expect(fuente).toContain('sufijoRango="movimientos"');
+  });
+
+  it("reinicia página y asiento al aplicar o limpiar fechas sin tocar el tamaño elegido", () => {
+    expect(fuente).toContain("pagina: null");
+    expect(fuente).toContain("asiento: null");
+    expect(fuente).not.toContain("tamano: null");
+  });
+});
+
 describe("widget de productos más vendidos", () => {
   it("separa la referencia del nombre y no la usa como prefijo visual pegado", () => {
     const bloques = readFileSync(

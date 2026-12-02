@@ -6070,6 +6070,45 @@ export type Database = {
         Returns: string
       }
       aplicar_conteo_inventario: { Args: { p_id: string }; Returns: string }
+      bancos_ingresos_gastos_mensual: {
+        Args: { p_hasta?: string; p_meses?: number }
+        Returns: {
+          clave: string
+          gastos: number
+          ingresos: number
+        }[]
+      }
+      bancos_movimientos_pagina: {
+        Args: {
+          p_cuenta_id: string
+          p_desde?: string
+          p_hasta?: string
+          p_limit?: number
+          p_offset?: number
+        }
+        Returns: {
+          asiento_descripcion: string
+          asiento_id: string
+          asiento_numero: number
+          contacto_id: string
+          credito: number
+          debito: number
+          descripcion: string
+          fecha: string
+          linea_id: string
+          numeracion_egreso: string
+          numeracion_ingreso: string
+          origen_id: string
+          origen_tipo: string
+          saldo_actual: number
+          saldo_corte: number
+          saldo_posterior: number
+          tiene_movimientos: boolean
+          total_entradas: number
+          total_filas: number
+          total_salidas: number
+        }[]
+      }
       borrar_adjunto: { Args: { p_id: string }; Returns: undefined }
       buscar_global: { Args: { p: Json }; Returns: Json }
       catalogo_saldos: {
