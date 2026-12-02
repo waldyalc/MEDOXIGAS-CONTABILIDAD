@@ -90,3 +90,12 @@ Cuentas de 1 o 2 dígitos: `acepta_movimientos=false`. 1101, 1102 y 1106: `es_ca
 - `reporte_cxc(p_fecha date)` → contacto_id, contacto_nombre, factura_id, numero, ncf, fecha, vencimiento, total, pagado, saldo, dias_vencida.
   Devuelve una fila por factura con saldo y otra por nota de débito de venta activa; en `factura_id` va el id del documento
   (factura o nota). La nota de débito no tiene vencimiento propio: vence en su fecha.
+
+## Saldos pre-calculados y Bancos (migración `20261202185443`)
+- `cuenta_saldos`: una fila por cuenta con `debitos`, `creditos`, `movimientos` y `actualizado_en` acumulados de todo el mayor. Es derivada y reconstruible desde `asiento_lineas`.
+- `cuenta_saldos_mensuales`: acumulado por `(cuenta_id, mes, es_transferencia)`; `mes` siempre es día 1. La separación de transferencias permite excluir movimientos internos del flujo de caja.
+- Ambas tablas tienen RLS: `authenticated` solo lee; no hay escritura directa. Las actualizan triggers `security definer` sobre `asiento_lineas` y `asientos` en orden determinístico de llaves para reducir deadlocks. `_reconstruir_saldos_precalculados()` es interna y reconstruye ambas desde el mayor.
+- `verificar_integridad_saldos()` compara los derivados contra recálculo directo; en estado sano devuelve 0 filas. Una fila derivada en cero equivale a no tener fila.
+- `saldos_caja_banco(p_fecha)` y `catalogo_saldos(p_hasta)` conservan sus firmas y cortes históricos, pero parten de `cuenta_saldos` y solo descuentan líneas posteriores al corte.
+- `bancos_ingresos_gastos_mensual(p_meses, p_hasta)` → `clave` (`YYYY-MM`), `ingresos`, `gastos`; ventana terminando en el mes de corte, cuentas activas de caja/banco, sin transferencias, con descuento intrames exacto cuando `p_hasta` no es fin de mes.
+- `bancos_movimientos_pagina(p_cuenta_id, p_desde, p_hasta, p_limit, p_offset)` → página ordenada por `fecha desc, numero desc, linea_id desc`, con `saldo_posterior` exacto (incluye histórico anterior a `desde`), `total_filas`, `total_entradas`, `total_salidas`, `tiene_movimientos`, `saldo_actual` y `saldo_corte`. Si la página filtrada está vacía devuelve 0 filas.
