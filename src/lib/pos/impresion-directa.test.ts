@@ -101,6 +101,18 @@ describe("impresión directa POS con QZ Tray", () => {
     expect(qz.print).not.toHaveBeenCalled();
   });
 
+  it("explica el permiso de red local cuando Chrome bloquea la conexión local de QZ", async () => {
+    const qz = crearQzMock();
+    qz.websocket.connect.mockRejectedValue(new Error("Unable to establish connection with QZ Tray"));
+
+    const resultado = await imprimirTicketDirectoConDependencias(entrada(), dependenciasDe(qz));
+
+    if (resultado.estado !== "no-disponible") throw new Error(`Resultado inesperado: ${resultado.estado}`);
+    expect(resultado.motivo).toContain("Apps en este dispositivo");
+    expect(resultado.motivo).toContain("red local");
+    expect(qz.print).not.toHaveBeenCalled();
+  });
+
   it("devuelve no-disponible cuando no hay impresora predeterminada usable", async () => {
     const qz = crearQzMock();
     qz.printers.getDefault.mockResolvedValue(" ");
@@ -112,7 +124,7 @@ describe("impresión directa POS con QZ Tray", () => {
     expect(qz.print).not.toHaveBeenCalled();
   });
 
-  it("el flujo Enter de una copia envía exactamente un trabajo a la impresora predeterminada", async () => {
+  it("el flujo rápido de una copia envía exactamente un trabajo a la impresora predeterminada", async () => {
     const qz = crearQzMock();
 
     const resultado = await imprimirTicketDirectoConDependencias(entrada(1), dependenciasDe(qz));

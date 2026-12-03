@@ -222,9 +222,13 @@ async function conectarQz(dependencias: DependenciasImpresionDirecta): Promise<R
     await asegurarConexionQz(qz);
     if (!qz.websocket.isActive()) throw new Error("la conexión con QZ Tray no quedó activa");
   } catch (error) {
+    const detalle = describirError(error);
+    const pistaRedLocal = /unable to establish connection|local network access/i.test(detalle)
+      ? " Si QZ Tray ya está abierto, en Chrome/Edge abre Configuración del sitio y permite «Apps en este dispositivo» o «Acceso a la red local» para este origen; luego recarga la página."
+      : "";
     return {
       estado: "no-disponible",
-      motivo: `QZ Tray no responde en esta PC. Ábrelo e inténtalo de nuevo: ${describirError(error)}`,
+      motivo: `QZ Tray no responde en esta PC. Ábrelo e inténtalo de nuevo: ${detalle}.${pistaRedLocal}`,
     };
   }
 
