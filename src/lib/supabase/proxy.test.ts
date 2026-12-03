@@ -87,6 +87,13 @@ describe("updateSession — compuertas públicas del carril QZ", () => {
     expect(respuesta.headers.get("location")).toBeNull();
   });
 
+  it("deja pasar los artefactos públicos de provisioning /qz-caja/ sin sesión", async () => {
+    const crt = await updateSession(new NextRequest("http://localhost/qz-caja/override.crt"));
+    expect(crt.status).toBe(200);
+    const bat = await updateSession(new NextRequest("http://localhost/qz-caja/instalar-certificado-qz.bat"));
+    expect(bat.status).toBe(200);
+  });
+
   it("sigue redirigiendo /api/qz/firmar al login sin sesión: firmar jamás es público", async () => {
     const respuesta = await updateSession(new NextRequest("http://localhost/api/qz/firmar", { method: "POST" }));
     expect(respuesta.status).toBe(307);
