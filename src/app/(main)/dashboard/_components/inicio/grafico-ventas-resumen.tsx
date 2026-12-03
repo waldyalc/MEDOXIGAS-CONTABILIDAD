@@ -1,6 +1,6 @@
 "use client";
 
-import { CartesianGrid, Line, LineChart } from "recharts";
+import { CartesianGrid, Line, LineChart, XAxis } from "recharts";
 
 import { TrendingDown, TrendingUp } from "@/components/icons";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -61,10 +61,13 @@ interface GraficoProps {
 }
 
 function Grafico({ datos, esDiario }: GraficoProps) {
+  const mostrarPuntoUnico = datos.length === 1;
+
   return (
     <ChartContainer config={CONFIG} className="aspect-auto h-[260px] w-full">
       <LineChart data={datos as PuntoSerieVentas[]} margin={{ top: 8, right: 8, left: 8, bottom: 4 }}>
         <CartesianGrid vertical={false} stroke="var(--border)" />
+        <XAxis dataKey="etiqueta" type="category" allowDuplicatedCategory={false} hide />
         <ChartTooltip
           cursor={false}
           content={
@@ -80,7 +83,8 @@ function Grafico({ datos, esDiario }: GraficoProps) {
           type="monotone"
           stroke="var(--color-actual)"
           strokeWidth={2}
-          dot={false}
+          isAnimationActive={false}
+          dot={mostrarPuntoUnico}
           activeDot={{ r: 4 }}
         />
         <Line
@@ -89,7 +93,8 @@ function Grafico({ datos, esDiario }: GraficoProps) {
           stroke="var(--color-anterior)"
           strokeWidth={2}
           strokeDasharray="4 3"
-          dot={false}
+          isAnimationActive={false}
+          dot={mostrarPuntoUnico}
           activeDot={{ r: 4 }}
         />
       </LineChart>
