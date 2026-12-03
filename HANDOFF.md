@@ -13,7 +13,22 @@
 - **Re-clonado Producción → Pruebas:** `node scripts/clonar-prod-a-pruebas.mjs --confirm` (lee producción en modo solo lectura y escribe solo en `xjwxnuwrjwymufvijbeg`). Credenciales CLI separadas: `/root/.supabase-pruebas.env` para pruebas y `/root/.supabase.env` para producción (`chmod 600`; **nunca** pedir token por chat, commitearlas ni usar `/root/NEXO-CONTABLE/.env.local` ni el proyecto `qadkuyyysjwtbxbzgimn`). CLI Supabase **v3.5.0**.
 - **Variables receptoras OXYMAT en Vercel Production:** configuradas como secretos de plataforma tras `ERR-015`. Nunca imprimir ni copiar valores.
 
-## Bloque activo cerrado en `develop` (02-12-2026 — Optimización de rendimiento)
+## Bloque activo cerrado en `develop` (03-12-2026 — POS impresión y teclado)
+
+- **HEAD `develop`:** `33bd7f62` (30 commits adelante de `origin/develop`; sin push). Preview reiniciado, servicio `active`. Capturas finales: `/root/referencias/capturas-terminadas/2026-12-03-cierre-ola2-atajos/` y `/root/referencias/capturas-terminadas/2026-12-03-pos-flujo-rapido-final/` (con `METODO.txt`).
+- **Integrado (cada track con Verifier `[accepted]`):**
+  1. Resumen e-CF oculto en Facturación mientras emisión está apagada (`43d87c9`).
+  2. POS sin Vendedor (`3e626c1`): UI sin selector; `pos_completar_venta` fuerza `vendedor_id = null` en POS/cotización/offline; pgTAP nuevo `pos_sin_vendedor_test.sql` 6/6.
+  3. Spike QZ Tray (`bcba962`): `src/lib/pos/impresion-directa.ts` + `qz-tray@2.3.0` exacta; copias como trabajos secuenciales; doc `docs/investigaciones/qz-tray-pos.md` con Mixed Content/PNA.
+  4. POS sin PDF Carta + ticket térmico 80 mm en Facturación ERP (`b8cfd2d9`): wrapper client `ticket-factura-erp.tsx`, código Carta/PDF POS eliminado, ERP conserva A4/`DocumentoPapel`.
+  5. Atajos POS Enter/F8/F9 (`33bd7f62`): máquina pura `src/lib/pos/flujo-rapido.ts` — producto/código/scanner con prioridad sobre cobro; Enter baja catálogo→métodos→efectivo→cobrar→nueva venta; F8 manual sin autoimpresión; F9 cobra efectivo exacto sin checkout + 2 copias QZ; flujo Enter 1 copia; scanner serializado con timeout 8 s + abort + cleanup unmount; Enter exige efectivo suficiente (crédito/parcial solo por botón manual «Cobrar»); fallback QZ visible inline ligado por `ventaId` + toast global persistente; host offscreen persistente imprime la misma representación `TicketPos` (canal manual `ImpresionPos`/`window.print` intacto).
+- **Validación post-merge:** `typecheck` rc=0, `check` rc=0, `test` 2450 passed/3 skipped, `test:pdf` verde, `build` rc=0.
+- **Pendiente fuera de este flujo:**
+  - Migración `supabase/migrations/20261202231634_pos_ventas_sin_vendedor.sql` existe solo local: **NO aplicada a `OXYMAT-PRUEBAS` ni a producción**; hasta aplicarla el RPC remoto sigue en versión vieja.
+  - pgTAP completo mantiene baseline rojo preexistente `kardex_recosteo_test.sql` (tests 41/56/60, reproducido en commit base).
+  - QZ físico `not measured`: impresora real, certificado TLS, permiso LNA/Private Network Access, corte y fidelidad 57/80 mm en PC de caja. No se instaló QZ Tray en PCs ni se compró licencia/certificado.
+
+## Bloque cerrado antes (02-12-2026 — Optimización de rendimiento)
 
 - **HEAD `develop`:** `575a5b9` (29 commits adelante de `origin/develop`; sin push). Olas 1 y 2 del plan `docs/planes/2026-12-02-optimizacion-rendimiento-erp.md` integradas con Verifier `[accepted]`.
 - **Ola 1:** saldos precalculados (`cuenta_saldos`/mensuales, triggers y backfill), RPCs Bancos y paginación real de servidor en ficha de banco.
@@ -36,6 +51,8 @@
    - Dashboard «Productos más vendidos» corregido (espacio entre referencia y nombre, HALLAZGO-18).
 
 ## Próximo bloque sugerido (hilo nuevo limpio — Bloque B: Saneamiento datos Alegra)
+
+0. **Cola POS acordada con Waldy (prioridad del próximo hilo):** (a) banco origen en transferencias POS — selector Popular/Banreservas/BHD como trazabilidad en `pagos_recibidos.banco_origen`, todo cae contablemente en la misma cuenta `1112 LISTA NEGRA` configurada en terminal (diseño acordado 03-12-2026); (b) venta por monto — Q0 migración SQL a 4 decimales (solo, alto riesgo) y Q1 tarjeta en «Más opciones» sobre el último producto agregado, monto final con ITBIS incluido (diseño aprobado 02-12-2026); (c) aplicar la migración pendiente `20261202231634_pos_ventas_sin_vendedor.sql` a `OXYMAT-PRUEBAS`.
 
 Según `Auditoria-Ferreteria-vs-Alegra.md` (verificado contra BD real — **NO re-importar HALLAZGO-05/06**: ya existen `1,674` asientos `Ingreso Alegra` y `3,175` `Egreso Alegra` en `asientos`):
 1. **Fiscal/crítico:** corregir las 4 facturas `E31` renumeradas como `B01` (HALLAZGO-07), arreglar `B0200018457` / `B0200018454` (HALLAZGO-08), importar 33 notas de crédito de venta (HALLAZGO-03) y 150 facturas anuladas (HALLAZGO-04).
