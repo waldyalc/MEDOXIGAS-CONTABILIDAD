@@ -3,6 +3,7 @@ import { cache } from "react";
 import { z } from "zod";
 
 import { listarAdjuntos } from "@/lib/adjuntos/consultas";
+import { estaEmisionEcfHabilitada } from "@/lib/ecf/estado-modulo";
 import { getImpuestosActivos } from "@/lib/impuestos/consultas";
 import { limpiarBusqueda, numeroDocumento } from "@/lib/listas/busqueda";
 import { contactosQueCoinciden } from "@/lib/listas/coincidencias";
@@ -220,6 +221,8 @@ function paginarFilasFacturas(
 }
 
 export async function getResumenEmisionFacturas(): Promise<ResumenEmisionFacturas> {
+  if (!estaEmisionEcfHabilitada()) return { sinEmision: 0, enProceso: 0 };
+
   const supabase = await createClient();
   const [electronicas, activos, procesos] = await Promise.all([
     supabase.from("facturas").select("id", { count: "exact", head: true }).ilike("ncf", "E%"),
@@ -251,6 +254,8 @@ export async function getResumenEmisionFacturas(): Promise<ResumenEmisionFactura
 export async function getFacturasLista(
   opciones: OpcionesFacturasLista = OPCIONES_LISTA_DEFECTO,
 ): Promise<ResultadoPagina<FacturaFila>> {
+  if (!estaEmisionEcfHabilitada() && opciones.emision) return paginarFilasFacturas([], new Map(), opciones);
+
   const supabase = await createClient();
   const q = limpiarBusqueda(opciones.q);
   const numero = numeroDocumento(q);
