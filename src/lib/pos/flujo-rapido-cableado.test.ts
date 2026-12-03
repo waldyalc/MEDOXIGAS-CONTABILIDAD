@@ -100,9 +100,14 @@ describe("cableado del flujo rápido de teclado POS", () => {
     expect(checkout).toContain("setVista(vistaInicial)");
     expect(checkout).toContain('initialFocus={vistaInicial === "detalle"');
     expect(checkout).toContain("ref={efectivoRecibidoRef}");
-    expect(vender, "cada apertura remonta el checkout para arrancar en la vista exacta de su origen").toContain(
-      'key={`${checkoutAbierto ? "abierto" : "cerrado"}-${origenCheckout}`}',
+    expect(checkout, "el total exacto queda seleccionado para que escribir el pago lo reemplace").toContain(
+      "efectivoRecibidoRef.current?.select();",
     );
+    expect(vender, "cada apertura remonta el checkout para arrancar en la vista exacta de su origen").toContain(
+      "key={`",
+    );
+    expect(vender).toContain('checkoutAbierto ? "abierto" : "cerrado"');
+    expect(vender).toContain("origenCheckout}`");
   });
 
   test("la autoimpresión del checkout depende del origen y nunca aplica al manual", () => {

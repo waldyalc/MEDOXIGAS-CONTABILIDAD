@@ -268,6 +268,8 @@ describe("integración real del checkout con Enter/+", () => {
     const input = inputEfectivo();
     expect(input.value).toBe("236.00");
     expect(document.activeElement).toBe(input);
+    expect(input.selectionStart).toBe(0);
+    expect(input.selectionEnd).toBe(input.value.length);
     expect(document.body.textContent).toContain("Cambiar método");
     expect(document.body.textContent).not.toContain("Otros métodos");
   });

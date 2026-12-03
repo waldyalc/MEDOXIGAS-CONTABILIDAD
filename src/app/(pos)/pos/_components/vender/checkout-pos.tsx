@@ -246,6 +246,15 @@ export function CheckoutPos({
   }, [abierto, total, venta]);
 
   useEffect(() => {
+    if (!abierto || vistaInicial !== "detalle") return;
+    const temporizador = window.setTimeout(() => {
+      efectivoRecibidoRef.current?.focus();
+      efectivoRecibidoRef.current?.select();
+    }, 0);
+    return () => window.clearTimeout(temporizador);
+  }, [abierto, vistaInicial]);
+
+  useEffect(() => {
     if (!enviando) {
       setLento(false);
       return;
