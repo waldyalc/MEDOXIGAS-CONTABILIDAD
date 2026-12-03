@@ -26,12 +26,14 @@ const BUSCADOR = join(
   "vender",
   "buscador-catalogo-pos.tsx",
 );
+const FLUJO = join(process.cwd(), "src", "lib", "pos", "flujo-rapido.ts");
 
 const vender = readFileSync(VENDER, "utf8");
 const checkout = readFileSync(CHECKOUT, "utf8");
 const confirmacion = readFileSync(CONFIRMACION, "utf8");
 const impresion = readFileSync(IMPRESION, "utf8");
 const buscador = readFileSync(BUSCADOR, "utf8");
+const flujo = readFileSync(FLUJO, "utf8");
 
 /**
  * Candado de cableado del flujo rápido POS: la máquina pura vive en
@@ -60,9 +62,17 @@ describe("cableado del flujo rápido de teclado POS", () => {
     expect(vender, "Doble F9 queda bloqueado por el candado síncrono").toContain("candadoF9Ref.current = true");
   });
 
-  test("el scanner conserva prioridad y no opera dentro de modales ni durante F9", () => {
+  test("el scanner conserva prioridad, tiene timeout visible y nunca deja el cobro en softlock", () => {
     expect(vender).toContain("resolverEnterScannerPOS(bufferCodigo.current)");
     expect(vender).toContain("hayModalRef.current || cobroRapidoRef.current");
+    expect(flujo, "el límite sigue siendo el mismo de las consultas de catálogo POS").toContain(
+      "TIMEOUT_BUSQUEDA_CODIGO_POS_MS = 8_000",
+    );
+    expect(vender).toContain("conTimeoutConsultaPOS(");
+    expect(vender).toContain("cancelarConsultaCodigo();");
+    expect(vender).toContain("terminarConsultaCodigo(numero);");
+    expect(vender).toContain("Buscando código…");
+    expect(vender).toContain("La búsqueda del código tardó demasiado.");
   });
 
   test("el checkout ejecuta la máquina de Enter en su contenido y cobra por la trayectoria única", () => {
@@ -87,7 +97,12 @@ describe("cableado del flujo rápido de teclado POS", () => {
     expect(vender, "F9 avisa por toast hacia el Historial cuando QZ falla").toContain(
       "Reimprime el ticket desde el Historial.",
     );
-    expect(checkout).toContain("falloImpresionDirecta={falloImpresionDirecta}");
+    expect(checkout, "el fallback inline queda ligado a la venta que originó la impresión").toContain(
+      "setFalloImpresionDirecta({ ventaId, motivo });",
+    );
+    expect(checkout, "una venta posterior no puede heredar el fallback inline de otra").toContain(
+      "falloImpresionDirecta?.ventaId === venta.factura.id",
+    );
     expect(confirmacion, "La confirmación muestra el fallback junto a «Imprimir ticket»").toContain(
       "La venta se guardó, pero la impresión automática no se envió. Usa «Imprimir ticket».",
     );

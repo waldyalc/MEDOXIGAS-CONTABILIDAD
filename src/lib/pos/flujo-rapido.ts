@@ -149,6 +149,33 @@ export function resolverEnterScannerPOS(buffer: string): ResultadoEnterScannerPO
   return { tipo: "codigo", codigo: buffer };
 }
 
+/**
+ * Mismo límite de las consultas de catálogo/pantallas del POS (8 s): el lector
+ * no puede dejar checkout, Enter ni F9 bloqueados si la red queda muda. Las
+ * Server Actions no aceptan `AbortSignal`; por eso la cancelación es lógica:
+ * se descarta la respuesta tardía por generación en el componente.
+ */
+export const TIMEOUT_BUSQUEDA_CODIGO_POS_MS = 8_000;
+
+export type ResultadoConsultaTimeoutPOS<T> = { tipo: "respuesta"; valor: T } | { tipo: "timeout" };
+
+/** Carrera con timeout que mantiene manejada una eventual excepción tardía de la promesa original. */
+export function conTimeoutConsultaPOS<T>(promesa: PromiseLike<T>, ms: number): Promise<ResultadoConsultaTimeoutPOS<T>> {
+  return new Promise((resolve, reject) => {
+    const temporizador = setTimeout(() => resolve({ tipo: "timeout" }), ms);
+    Promise.resolve(promesa).then(
+      (valor) => {
+        clearTimeout(temporizador);
+        resolve({ tipo: "respuesta", valor });
+      },
+      (error) => {
+        clearTimeout(temporizador);
+        reject(error);
+      },
+    );
+  });
+}
+
 export function pagosEfectivoExactoPOS(total: Decimal): PagoPOSArmado[] {
   return [{ metodo: "efectivo", monto: total, monto_recibido: total }];
 }

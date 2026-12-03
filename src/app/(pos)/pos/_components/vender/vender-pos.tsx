@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import type { ContactoCreado } from "@/components/contactos/dialogo-nuevo-contacto";
-import { ReceiptText } from "@/components/icons";
+import { Loader2, ReceiptText } from "@/components/icons";
 import { HostImpresionDirectaPos, ImpresionPos, type TrabajoImpresionDirectaPOS } from "@/components/pos/impresion-pos";
 import { TicketPos } from "@/components/pos/ticket-pos";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -30,12 +30,14 @@ import { fusionarContactosPOS } from "@/lib/pos/contactos-sync";
 import { enlaceCotizacionPOS, payloadCotizacionPOS } from "@/lib/pos/cotizaciones";
 import { filtrarFavoritosPOS } from "@/lib/pos/favoritos";
 import {
+  conTimeoutConsultaPOS,
   ejecutarCobroPOS,
   motivoFallbackImpresionDirecta,
   type OrigenCheckoutPOS,
   pagosEfectivoExactoPOS,
   resolverEnterCatalogoPOS,
   resolverEnterScannerPOS,
+  TIMEOUT_BUSQUEDA_CODIGO_POS_MS,
 } from "@/lib/pos/flujo-rapido";
 import { armarTicketFactura, type TicketPOSPayload } from "@/lib/pos/impresion";
 import type { CopiasImpresionDirecta, ResultadoImpresionDirecta } from "@/lib/pos/impresion-directa";
@@ -135,6 +137,7 @@ export function VenderPos({
   contactos,
   consumidorFinalId,
   cuentas,
+  timeoutBusquedaCodigoMs = TIMEOUT_BUSQUEDA_CODIGO_POS_MS,
 }: {
   terminal: {
     id: string;
@@ -156,6 +159,8 @@ export function VenderPos({
   contactos: ContactoResumen[];
   consumidorFinalId: string | null;
   cuentas: { id: string; nombre: string; es_caja_banco?: boolean; tipo_banco?: string | null }[];
+  /** Inyección de pruebas; producción usa el mismo límite de 8 s del catálogo POS. */
+  timeoutBusquedaCodigoMs?: number;
 }) {
   const router = useRouter();
   const carrito = useCarritoPOS();
@@ -683,12 +688,31 @@ export function VenderPos({
 
       marcarConsultaCodigo(true);
       try {
-        const resultado = await buscarCodigoPOS({
-          codigo,
-          terminal_id: terminal.id,
-          ...(listaPrecioId ? { lista_precio_id: listaPrecioId } : {}),
-        });
+        const respuesta = await conTimeoutConsultaPOS(
+          buscarCodigoPOS({
+            codigo,
+            terminal_id: terminal.id,
+            ...(listaPrecioId ? { lista_precio_id: listaPrecioId } : {}),
+          }),
+          timeoutBusquedaCodigoMs,
+        );
 
+        if (respuesta.tipo === "timeout") {
+          if (solicitudCodigoRef.current === numero) {
+            cancelarConsultaCodigo();
+            if (!hayModalRef.current && !cobroRapidoRef.current && !candadoF9Ref.current) {
+              setAnuncio("La búsqueda del código tardó demasiado. Intenta de nuevo.");
+              toast.add({
+                type: "warning",
+                title: "La búsqueda del código tardó demasiado.",
+                description: "No se pudo confirmar el producto a tiempo; intenta de nuevo.",
+              });
+            }
+          }
+          return;
+        }
+
+        const resultado = respuesta.valor;
         const sigueVigente =
           solicitudCodigoRef.current === numero &&
           !hayModalRef.current &&
@@ -719,7 +743,15 @@ export function VenderPos({
         terminarConsultaCodigo(numero);
       }
     },
-    [terminal.id, listaPrecioId, prepararConsultaCodigo, marcarConsultaCodigo, terminarConsultaCodigo],
+    [
+      terminal.id,
+      listaPrecioId,
+      timeoutBusquedaCodigoMs,
+      prepararConsultaCodigo,
+      marcarConsultaCodigo,
+      cancelarConsultaCodigo,
+      terminarConsultaCodigo,
+    ],
   );
 
   function agregar(producto: ProductoPOS) {
@@ -1122,6 +1154,15 @@ export function VenderPos({
           {avisoCatalogo ? (
             <p role="status" className="text-pos-texto-suave px-4 py-1 text-xs">
               {avisoCatalogo}
+            </p>
+          ) : null}
+          {buscandoCodigo ? (
+            <p
+              role="status"
+              className="text-pos-primario flex items-center gap-1.5 px-4 py-1 text-xs font-medium sm:px-6"
+            >
+              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+              Buscando código…
             </p>
           ) : null}
           <CatalogoPos

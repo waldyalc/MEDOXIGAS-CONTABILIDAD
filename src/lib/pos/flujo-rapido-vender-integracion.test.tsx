@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   completarVenta: vi.fn(),
   crearCotizacionPOS: vi.fn(),
   obtenerContactosClientesPOS: vi.fn(),
+  toastAdd: vi.fn(),
   carrito: {
     pestanas: [],
     activa: {
@@ -108,6 +109,11 @@ vi.mock("@/lib/pos/acciones", () => ({
   crearCotizacionPOS: mocks.crearCotizacionPOS,
   obtenerContactosClientesPOS: mocks.obtenerContactosClientesPOS,
 }));
+
+vi.mock("@/components/ui/toast", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/ui/toast")>();
+  return { ...actual, toast: { add: mocks.toastAdd } };
+});
 
 vi.mock("@/lib/pos/almacen-offline", () => ({
   leerOffline: vi.fn(async () => undefined),
@@ -247,7 +253,7 @@ function buscador(): HTMLInputElement {
   return input;
 }
 
-async function renderizarVender() {
+async function renderizarVender(timeoutBusquedaCodigoMs?: number) {
   const contenedor = document.createElement("div");
   document.body.appendChild(contenedor);
   const root = createRoot(contenedor);
@@ -274,6 +280,7 @@ async function renderizarVender() {
         contactos={[{ id: IDS.cliente, nombre: "CLIENTE PRUEBA", rnc_cedula: null, direccion: null, telefono: null }]}
         consumidorFinalId="22222222-2222-4222-8222-222222222222"
         cuentas={[{ id: IDS.caja, nombre: "Caja general" }]}
+        timeoutBusquedaCodigoMs={timeoutBusquedaCodigoMs}
       />,
     );
   });
@@ -304,6 +311,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   for (const { root, contenedor } of raices.splice(0)) {
     await act(async () => root.unmount());
     contenedor.remove();
@@ -400,5 +408,61 @@ describe("integración del scanner con el flujo rápido del POS", () => {
     expect(mocks.carrito.agregarProducto).toHaveBeenCalledWith(
       expect.objectContaining({ producto_id: productoSegundo.producto_id }),
     );
+  });
+
+  it("al vencer el timeout libera el POS, avisa al cajero y descarta la respuesta tardía", async () => {
+    const pendiente = diferida<{ ok: true; data: ProductoPOSCodigo }>();
+    mocks.buscarCodigoPOS.mockReturnValue(pendiente.promise);
+    await renderizarVender(20);
+    vi.useFakeTimers();
+
+    try {
+      const input = buscador();
+      await escribir(input, "7501000100");
+      await presionarEnter(input);
+      expect(mocks.buscarCodigoPOS).toHaveBeenCalledTimes(1);
+      expect(document.body.textContent).toContain("Buscando código…");
+
+      await presionarEnter(input);
+      await presionarTeclaGlobal("F8");
+      await presionarTeclaGlobal("F9");
+      expect(document.querySelector("[data-testid='checkout-pos-abierto']")).toBeNull();
+      expect(mocks.offline.encolar, "mientras la consulta vive el POS no puede cobrar").not.toHaveBeenCalled();
+
+      await act(async () => {
+        vi.advanceTimersByTime(25);
+        await Promise.resolve();
+      });
+
+      expect(document.body.textContent).not.toContain("Buscando código…");
+      expect(mocks.toastAdd).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "warning",
+          title: "La búsqueda del código tardó demasiado.",
+          description: expect.stringContaining("intenta de nuevo"),
+        }),
+      );
+
+      await act(async () => {
+        pendiente.resolver({ ok: true, data: PRODUCTO_CODIGO });
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(
+        mocks.carrito.agregarProducto,
+        "la respuesta posterior al timeout ya está invalidada",
+      ).not.toHaveBeenCalled();
+
+      await presionarEnter(input);
+      await act(async () => {
+        vi.advanceTimersByTime(0);
+        await Promise.resolve();
+      });
+      expect(
+        document.querySelector("[data-testid='checkout-pos-abierto']"),
+        "después del timeout Enter vuelve a poder abrir el cobro",
+      ).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
