@@ -229,4 +229,11 @@ describe("armarTicketFacturaVista", () => {
       urlQr: "https://dgii.test/qr",
     });
   });
+
+  test("el payload que cruza la frontera RSC del ERP es serializable", () => {
+    const ticket = armarTicketFacturaVista(facturaVistaEjemplo());
+
+    expect(() => structuredClone(ticket)).not.toThrow();
+    expect(structuredClone(ticket)).toEqual(ticket);
+  });
 });

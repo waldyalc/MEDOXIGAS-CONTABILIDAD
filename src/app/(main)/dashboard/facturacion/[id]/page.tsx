@@ -2,12 +2,13 @@ import { notFound, redirect } from "next/navigation";
 
 import { DocumentoPapel } from "@/components/documento-venta/documento-papel";
 import { VistaDocumentoVenta } from "@/components/documento-venta/vista-documento-venta";
-import { TicketPos } from "@/components/pos/ticket-pos";
 import { getPerfil } from "@/lib/auth/rol";
 import { estaEmisionEcfHabilitada } from "@/lib/ecf/estado-modulo";
 import { getFacturaVista } from "@/lib/facturacion/consultas";
 import { getPlantillaImpresion } from "@/lib/plantillas-impresion/consultas";
 import { armarTicketFacturaVista } from "@/lib/pos/impresion";
+
+import { TicketFacturaErp } from "./_components/ticket-factura-erp";
 
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -51,7 +52,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       ticket={{
         titulo: `factura-${datos.factura.ncf ?? datos.factura.numero}`,
         ancho: ticket.diseno.ancho_mm,
-        nodo: <TicketPos payload={ticket} />,
+        nodo: <TicketFacturaErp payload={ticket} />,
       }}
     />
   );
