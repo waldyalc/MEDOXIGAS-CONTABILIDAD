@@ -185,6 +185,18 @@ Esto es suficiente para validar el carril técnico, pero no garantiza paridad vi
 
 **Not measured:** el provisioning real en una caja Windows, la primera impresión confiable y la supresión permanente de diálogos se validan con Waldy en la caja física.
 
+### 6.5 Primera prueba en caja real de Waldy (03-12-2026) y pausa deliberada
+
+Waldy cobró una venta real en la caja (flujo `+` correcto de punta a punta) y el diálogo de QZ salió como **«An anonymous request — Untrusted website»**. Verificación posterior:
+
+1. El chunk del cliente servido por el preview sí contiene el cableado de firma (`/api/qz/certificado` presente en `.next/static/chunks/`).
+2. El endpoint `/api/qz/certificado` respondía 200 públicamente en ese momento.
+3. Según `PrintSocketClient.java`, «anonymous» significa que el navegador **no envió certificado alguno** — un certificado enviado pero no provisionado mostraría el CN de OXYMAT en modo no confiable, no «anonymous».
+
+**Causa más probable:** la pestaña del POS corría JavaScript anterior al deploy de la firma (la sesión venía de antes; el websocket anónimo ya establecido tampoco se re-firma por diseño — el certificado se presenta una sola vez por conexión). **Primera acción al retomar:** correr el instalador `.bat` y recargar el POS con Ctrl+F5 antes de cualquier otra hipótesis.
+
+**Decisión de Waldy (03-12-2026): pausar aquí la automatización.** Implementación desplegada en preview; provisioning físico de cajas y pase a producción quedan pendientes y documentados en el runbook `docs/despliegue-qz-cajas.md` (checklist por caja, checklist de producción/Vercel, decisiones de compra y troubleshooting).
+
 ## 7. Riesgos de fidelidad del WebKit embebido
 
 El motor embebido de QZ/Java no equivale al Chrome actual del POS. Riesgos conocidos:
@@ -211,6 +223,9 @@ RAW ESC/POS queda **documentado pero no implementado**. Sería candidato si el p
 El costo sería construir una representación separada del ticket, tabla de comandos por impresora/encoding y pruebas por modelo. No debe introducirse en este spike.
 
 ## 9. Estado de medición y prueba real pendiente
+
+**Actualización 03-12-2026:** la ejecución operativa de esta validación física ahora se rige por el runbook `docs/despliegue-qz-cajas.md` (pausada por decisión de Waldy hasta nuevo aviso).
+
 
 **Not measured:** impresión física silenciosa, fidelidad visual real, corte, velocidad, comportamiento de diálogos, compatibilidad 57/80 mm en la térmica de una caja, prompt/permiso LNA real en Chrome o Edge, persistencia del permiso por origen, validez del certificado TLS de QZ en una caja, resolución DNS de `localhost.qz.io`/Tailscale en esa caja y comportamiento del módulo opcional `lna` en el bundle real.
 
