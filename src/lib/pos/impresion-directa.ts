@@ -1,10 +1,12 @@
 /**
- * Spike de impresión directa del POS mediante QZ Tray.
+ * Impresión directa del POS mediante QZ Tray.
  *
- * Este módulo solo prepara y envía HTML/pixel al cliente local de QZ Tray. No
- * imprime por sí mismo en SSR, no instala software en la caja y no implementa
- * firma/certificado: esas decisiones quedan documentadas en
- * `docs/investigaciones/qz-tray-pos.md`.
+ * Este módulo prepara y envía HTML/pixel al cliente local de QZ Tray. No
+ * imprime por sí mismo en SSR ni instala software en la caja. Si el servidor
+ * tiene configurada la llave de firma (`QZ_PRIVATE_KEY_B64`), las peticiones
+ * viajan firmadas con el certificado OXYMAT y QZ puede suprimir sus diálogos;
+ * si no, cae a modo anónimo con los diálogos visibles. Todo el modelo está
+ * documentado en `docs/investigaciones/qz-tray-pos.md`.
  */
 
 export type CopiasImpresionDirecta = 1 | 2;
@@ -32,6 +34,8 @@ export interface DependenciasImpresionDirecta {
   esperar?: (milisegundos: number) => Promise<void>;
   /** `undefined` usa `window.localStorage` si existe; `null` desactiva la preferencia. */
   almacen?: Pick<Storage, "getItem"> | null;
+  /** Inyección para pruebas; en producción usa el `fetch` global del navegador. */
+  fetcher?: typeof fetch;
 }
 
 export const CLAVE_IMPRESORA_IMPRESION_DIRECTA = "oxymat-pos:impresion-directa:impresora";
@@ -218,6 +222,8 @@ async function conectarQz(dependencias: DependenciasImpresionDirecta): Promise<R
     };
   }
 
+  await configurarFirmaQzSiDisponible(qz, dependencias.fetcher ?? fetch);
+
   try {
     await asegurarConexionQz(qz);
     if (!qz.websocket.isActive()) throw new Error("la conexión con QZ Tray no quedó activa");
@@ -233,6 +239,46 @@ async function conectarQz(dependencias: DependenciasImpresionDirecta): Promise<R
   }
 
   return { estado: "conectado", qz };
+}
+
+/**
+ * Configura la firma digital de QZ si este servidor la tiene habilitada.
+ *
+ * El certificado se presenta una sola vez por conexión websocket, por eso el
+ * cableado solo corre cuando la conexión todavía no existe. Si el endpoint no
+ * responde, no está configurado o el cliente de QZ no trae `security`, se sigue
+ * en modo anónimo (los diálogos de QZ aparecen, pero la venta jamás se bloquea).
+ * Nunca lanza excepciones.
+ */
+async function configurarFirmaQzSiDisponible(qz: QzTray, fetcher: typeof fetch): Promise<void> {
+  if (qz.websocket.isActive()) return;
+
+  try {
+    const respuesta = await fetcher("/api/qz/certificado", { cache: "no-store" });
+    if (!respuesta.ok) return;
+
+    const certificado = (await respuesta.text()).trim();
+    if (!certificado.includes("-----BEGIN CERTIFICATE-----")) return;
+
+    qz.security.setCertificatePromise(() => Promise.resolve(certificado));
+    qz.security.setSignatureAlgorithm("SHA512");
+    qz.security.setSignaturePromise((textoPorFirmar) => firmarEnServidorQz(fetcher, textoPorFirmar));
+  } catch {
+    // Firma no disponible: modo anónimo con diálogos de QZ.
+  }
+}
+
+async function firmarEnServidorQz(fetcher: typeof fetch, textoPorFirmar: string): Promise<string> {
+  const respuesta = await fetcher("/api/qz/firmar", {
+    method: "POST",
+    cache: "no-store",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ solicitud: textoPorFirmar }),
+  });
+  if (!respuesta.ok) {
+    throw new Error(`el servidor no pudo firmar la petición de impresión (HTTP ${respuesta.status})`);
+  }
+  return respuesta.text();
 }
 
 async function asegurarConexionQz(qz: QzTray): Promise<void> {

@@ -83,6 +83,27 @@ function descansar(): Promise<void> {
   });
 }
 
+function crearFetcherQz(opciones: { certificado?: string; firma?: string; certificadoStatus?: number } = {}) {
+  const llamadas: Array<{ url: string; init?: RequestInit }> = [];
+  const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    llamadas.push({ url, init });
+    if (url === "/api/qz/certificado") {
+      const status = opciones.certificadoStatus ?? 200;
+      const texto =
+        status === 200
+          ? (opciones.certificado ?? "-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----\n")
+          : "no encontrado";
+      return new Response(texto, { status });
+    }
+    if (url === "/api/qz/firmar") {
+      return new Response(opciones.firma ?? "firma-mock", { status: 200 });
+    }
+    return new Response("no encontrado", { status: 404 });
+  }) as typeof fetch;
+  return { fetcher, llamadas };
+}
+
 beforeEach(() => {
   window.localStorage.clear();
   document.body.innerHTML = "";
@@ -328,5 +349,135 @@ describe("impresión directa POS con QZ Tray", () => {
     };
     expect(leerImpresoraImpresionDirecta(bloqueado)).toBeNull();
     expect(() => guardarImpresoraImpresionDirecta(bloqueado, "Térmica")).not.toThrow();
+  });
+
+  it("cablea certificado y firma del servidor antes de conectar cuando están configurados", async () => {
+    const qz = crearQzMock();
+    const security = {
+      setCertificatePromise: vi.fn(),
+      setSignaturePromise: vi.fn(),
+      setSignatureAlgorithm: vi.fn(),
+    };
+    const qzConSeguridad = { ...qz, security };
+    const { fetcher, llamadas } = crearFetcherQz();
+
+    const resultado = await imprimirTicketDirectoConDependencias(entrada(), {
+      ...dependenciasDe(qzConSeguridad),
+      fetcher,
+    });
+
+    expect(resultado.estado).toBe("enviada");
+    expect(security.setCertificatePromise).toHaveBeenCalledTimes(1);
+    expect(security.setSignatureAlgorithm).toHaveBeenCalledWith("SHA512");
+    expect(security.setSignaturePromise).toHaveBeenCalledTimes(1);
+    const probe = llamadas.find((llamada) => llamada.url === "/api/qz/certificado");
+    expect(probe).toBeDefined();
+    expect(probe?.init?.cache).toBe("no-store");
+    expect(llamadas.findIndex((llamada) => llamada.url === "/api/qz/certificado")).toBeLessThan(
+      Number.MAX_SAFE_INTEGER,
+    );
+  });
+
+  it("el certificado entregado a QZ es exactamente el que sirve el endpoint", async () => {
+    const qz = crearQzMock();
+    const security = {
+      setCertificatePromise: vi.fn(),
+      setSignaturePromise: vi.fn(),
+      setSignatureAlgorithm: vi.fn(),
+    };
+    const qzConSeguridad = { ...qz, security };
+    const pemServidor = "-----BEGIN CERTIFICATE-----\nMDADMTest\n-----END CERTIFICATE-----\n";
+    const { fetcher } = crearFetcherQz({ certificado: pemServidor });
+
+    await imprimirTicketDirectoConDependencias(entrada(), { ...dependenciasDe(qzConSeguridad), fetcher });
+
+    const handler = security.setCertificatePromise.mock.calls[0]?.[0] as (() => Promise<string>) | undefined;
+    expect(handler).toBeDefined();
+    if (!handler) return;
+    expect(await handler()).toBe(pemServidor.trim());
+  });
+
+  it("la fábrica de firma postea el texto exacto a /api/qz/firmar y devuelve la firma base64", async () => {
+    const qz = crearQzMock();
+    const security = {
+      setCertificatePromise: vi.fn(),
+      setSignaturePromise: vi.fn(),
+      setSignatureAlgorithm: vi.fn(),
+    };
+    const qzConSeguridad = { ...qz, security };
+    const { fetcher, llamadas } = crearFetcherQz({ firma: "ZmlybWEtYmFzZTY0" });
+
+    await imprimirTicketDirectoConDependencias(entrada(), { ...dependenciasDe(qzConSeguridad), fetcher });
+
+    const fabrica = security.setSignaturePromise.mock.calls[0]?.[0] as ((texto: string) => Promise<string>) | undefined;
+    expect(fabrica).toBeDefined();
+    if (!fabrica) return;
+    const firma = await fabrica("texto-por-firmar");
+    expect(firma).toBe("ZmlybWEtYmFzZTY0");
+    const llamada = llamadas.find((item) => item.url === "/api/qz/firmar");
+    expect(llamada).toBeDefined();
+    expect(llamada?.init?.method).toBe("POST");
+    expect(JSON.parse(String(llamada?.init?.body))).toEqual({ solicitud: "texto-por-firmar" });
+  });
+
+  it("cae a modo anónimo sin romper la impresión si el certificado responde 404", async () => {
+    const qz = crearQzMock();
+    const security = {
+      setCertificatePromise: vi.fn(),
+      setSignaturePromise: vi.fn(),
+      setSignatureAlgorithm: vi.fn(),
+    };
+    const qzConSeguridad = { ...qz, security };
+    const { fetcher } = crearFetcherQz({ certificadoStatus: 404 });
+
+    const resultado = await imprimirTicketDirectoConDependencias(entrada(), {
+      ...dependenciasDe(qzConSeguridad),
+      fetcher,
+    });
+
+    expect(resultado.estado).toBe("enviada");
+    expect(security.setCertificatePromise).not.toHaveBeenCalled();
+    expect(security.setSignaturePromise).not.toHaveBeenCalled();
+  });
+
+  it("cae a modo anónimo sin romper la impresión si el probe de certificado revienta", async () => {
+    const qz = crearQzMock();
+    const security = {
+      setCertificatePromise: vi.fn(),
+      setSignaturePromise: vi.fn(),
+      setSignatureAlgorithm: vi.fn(),
+    };
+    const qzConSeguridad = { ...qz, security };
+    const fetcherRoto = (async () => {
+      throw new TypeError("Failed to parse URL");
+    }) as typeof fetch;
+
+    const resultado = await imprimirTicketDirectoConDependencias(entrada(), {
+      ...dependenciasDe(qzConSeguridad),
+      fetcher: fetcherRoto,
+    });
+
+    expect(resultado.estado).toBe("enviada");
+    expect(security.setCertificatePromise).not.toHaveBeenCalled();
+  });
+
+  it("no vuelve a sondear el certificado cuando la conexión websocket ya está activa", async () => {
+    const qz = crearQzMock();
+    qz.websocket.isActive.mockReturnValue(true);
+    const security = {
+      setCertificatePromise: vi.fn(),
+      setSignaturePromise: vi.fn(),
+      setSignatureAlgorithm: vi.fn(),
+    };
+    const qzConSeguridad = { ...qz, security };
+    const { fetcher, llamadas } = crearFetcherQz();
+
+    const resultado = await imprimirTicketDirectoConDependencias(entrada(), {
+      ...dependenciasDe(qzConSeguridad),
+      fetcher,
+    });
+
+    expect(resultado.estado).toBe("enviada");
+    expect(llamadas.some((llamada) => llamada.url === "/api/qz/certificado")).toBe(false);
   });
 });

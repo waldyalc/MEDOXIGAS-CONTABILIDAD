@@ -37,6 +37,12 @@ declare module "qz-tray" {
     create(printer: string, options?: QzConfigOptions): QzConfig;
   }
 
+  interface QzSecurity {
+    setCertificatePromise(handler: () => Promise<string>): void;
+    setSignaturePromise(factory: (toSign: string) => Promise<string>): void;
+    setSignatureAlgorithm(algorithm: "SHA1" | "SHA256" | "SHA512"): void;
+  }
+
   interface QzDatoHtmlPixel {
     type: "pixel";
     format: "html";
@@ -46,6 +52,7 @@ declare module "qz-tray" {
 
   interface QzTray {
     websocket: QzWebsocket;
+    security: QzSecurity;
     printers: QzPrinters;
     configs: QzConfigs;
     print(config: QzConfig, data: QzDatoHtmlPixel[]): Promise<void>;

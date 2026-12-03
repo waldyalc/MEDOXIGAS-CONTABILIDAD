@@ -8,3 +8,6 @@
 *.xlsx binary
 *.woff binary
 *.woff2 binary
+
+# Los scripts de caja Windows necesitan CRLF real en el working tree (cmd.exe).
+*.bat text eol=crlf
