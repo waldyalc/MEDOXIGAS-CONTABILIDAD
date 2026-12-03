@@ -454,6 +454,7 @@ type FacturaTicketPOS = Pick<
   | "saldo"
   | "monto_recibido"
   | "cambio"
+  | "notas"
 >;
 
 type EmpresaTicketPOS = {
@@ -591,6 +592,21 @@ function encabezadoConEmpresa(
 // Tickets
 // ---------------------------------------------------------------------------
 
+function notaFactura(datos: DatosTicketFactura, plantilla: PlantillaTicket): string | null {
+  const partes: string[] = [];
+  const notasVenta = datos.factura.notas?.trim();
+  if (notasVenta) partes.push(notasVenta);
+
+  const tieneItbis = datos.lineas.some(
+    (linea) => compararMontos(linea.itbis_tasa, "0") > 0 || compararMontos(linea.itbis, "0") > 0,
+  );
+  if (plantilla.precios_con_impuestos && plantilla.mostrar_precio_unitario && tieneItbis) {
+    partes.push("ITBIS incluido");
+  }
+
+  return partes.length > 0 ? partes.join("\n") : null;
+}
+
 function payloadTicketFactura(
   datos: DatosTicketFactura,
   plantilla: PlantillaTicket | null | undefined,
@@ -628,7 +644,7 @@ function payloadTicketFactura(
     pagos: cobroFactura(datos),
     resumen: resumenLineas(datos.lineas),
     ...(ecf ? { ecf } : {}),
-    nota: null,
+    nota: notaFactura(datos, normalizada),
     pie: normalizada.pie_ticket,
     anulada: factura.estado === "anulada",
   };
@@ -720,6 +736,7 @@ export function armarTicketFacturaVista(vista: FacturaVista, plantilla?: Plantil
       saldo,
       monto_recibido: montoRecibido,
       cambio,
+      notas: factura.notas,
     },
     empresa: vista.empresa,
     contacto: vista.contacto,

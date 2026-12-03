@@ -73,7 +73,7 @@ describe("armarTicketFactura", () => {
     ]);
     expect(valor(ticket.resumen, "Total de líneas")).toBe("1");
     expect(valor(ticket.resumen, "Total de productos")).toBe("2");
-    expect(ticket.nota).toBeNull();
+    expect(ticket.nota).toBe("ITBIS incluido");
   });
 
   test("un cliente normal sigue imprimiendo su RNC, como antes de MSG-44", () => {
@@ -186,6 +186,32 @@ describe("armarTicketFactura", () => {
     expect(ticket.lineas[0]?.precio_unitario).toBeNull();
     expect(ticket.lineas[0]?.detalle).toBe("2 Unidad");
     expect(valor(ticket.totales, "ITBIS 18%")).toBe("RD$36.00");
+    expect(ticket.nota).toBeNull();
+  });
+
+  test("imprime las notas de la venta antes del aviso de ITBIS incluido", () => {
+    const venta = ventaEjemplo();
+    const ticket = armarTicketFactura({
+      ...venta,
+      factura: { ...venta.factura, notas: "  Entregar en la tarde\nSegunda línea  " },
+    });
+
+    expect(ticket.nota).toBe("Entregar en la tarde\nSegunda línea\nITBIS incluido");
+  });
+
+  test("las notas de la venta se imprimen aunque los precios no lleven ITBIS incluido", () => {
+    const venta = ventaEjemplo();
+    const ticket = armarTicketFactura(
+      { ...venta, factura: { ...venta.factura, notas: "Entregar en la tarde" } },
+      plantilla({ precios_con_impuestos: false }),
+    );
+
+    expect(ticket.nota).toBe("Entregar en la tarde");
+  });
+
+  test("el aviso de ITBIS incluido no sale cuando todas las líneas son exentas", () => {
+    const ticket = ticketConLinea({ itbis_tasa: "0", itbis: "0.00" });
+
     expect(ticket.nota).toBeNull();
   });
 

@@ -1034,7 +1034,7 @@ Se alimenta de `pos_resumen_turno`. No se recalcula en el cliente.
 
 - Los toggles **siempre mandan** sobre el estilo: si `mostrar_referencia = false`, «detallado» no inventa la referencia. «Detallado» agrega desgloses, no campos que el toggle apagó.
 - El ticket impreso es siempre `background: white; color: black`; no usa tokens de tema. En pantalla, la vista previa puede usar `bg-card`, pero el contenedor de impresión fuerza blanco/negro.
-- El logo se limita a 18 mm de alto y se aplica `filter: grayscale(1) contrast(1.1)` en impresión.
+- El logo del estilo clásico usa la caja exacta de Alegra (69.8×20.9 mm en 80 mm), `object-contain`, sin deformar y a color en el PDF de referencia.
 - No se imprimen URLs, botones, iconos de interfaz, el nombre del cajero si no viene, ni el sidebar.
 
 ### 8.4 Métricas y tipografía
@@ -1042,7 +1042,7 @@ Se alimenta de `pos_resumen_turno`. No se recalcula en el cliente.
 | Parámetro | 80 mm | 57 mm |
 | --- | --- | --- |
 | Ancho del papel | 80 mm | 57 mm |
-| Margen interno | 3 mm | 3 mm |
+| Margen de hoja en PDF | 5.6 mm vertical / 5 mm horizontal | 5.6 mm vertical / 5 mm horizontal |
 | Ancho útil presupuestado | 72 mm (74 mm reales menos tolerancia) | 48 mm (51 mm reales menos tolerancia) |
 | Fuente base (`mediana`) | 9.5 pt | 7.5 pt |
 | `pequena` | 9 pt | 7 pt |
@@ -1089,8 +1089,8 @@ Las reglas viven en `src/app/globals.css`, dentro del `@media print` existente, 
 
 ```css
 @media print {
-  @page pos-ticket-80 { size: 80mm auto; margin: 0; }
-  @page pos-ticket-57 { size: 57mm auto; margin: 0; }
+  @page pos-ticket-80 { size: 80mm 250mm; margin: 5.6mm 5mm; }
+  @page pos-ticket-57 { size: 57mm 250mm; margin: 5.6mm 5mm; }
 
   [data-print-root][data-print-pos="ticket-80"],
   .ticket-pos-80 { page: pos-ticket-80; }
@@ -1099,9 +1099,9 @@ Las reglas viven en `src/app/globals.css`, dentro del `@media print` existente, 
   .ticket-pos-57 { page: pos-ticket-57; }
 
   [data-print-root] .ticket-pos {
-    width: 80mm;
+    width: auto !important;
     margin: 0;
-    padding: 3mm;
+    padding: 0 !important;
     background: #fff !important;
     color: #000 !important;
     box-shadow: none !important;
