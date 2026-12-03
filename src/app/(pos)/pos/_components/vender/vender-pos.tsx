@@ -192,6 +192,8 @@ export function VenderPos({
   const [origenCheckout, setOrigenCheckout] = useState<OrigenCheckoutPOS>("manual");
   /** F9 en curso: bloquea Enter/F8/F9 y el scanner hasta que la venta rápida termina. */
   const [cobroRapido, setCobroRapido] = useState(false);
+  /** Consulta remota de código en curso: mientras exista, Enter/checkout/F9 no pueden cruzarse con su resultado. */
+  const [buscandoCodigo, setBuscandoCodigo] = useState(false);
   const [trabajosDirectos, setTrabajosDirectos] = useState<TrabajoImpresionDirectaPOS[]>([]);
   const resolvedoresImpresionRef = useRef(new Map<string, (resultado: ResultadoImpresionDirecta) => void>());
   const [cargarCotizacionAbierto, setCargarCotizacionAbierto] = useState(false);
@@ -281,6 +283,10 @@ export function VenderPos({
   cobroRapidoRef.current = cobroRapido;
   /** Candado síncrono de F9: se activa antes del primer await y se suelta en el finally. */
   const candadoF9Ref = useRef<boolean>(false);
+  /** Versión síncrona de `buscandoCodigo`: dos Enter en el mismo tic no pueden abrir cobro antes del render. */
+  const buscandoCodigoRef = useRef(false);
+  /** Generación de la consulta de código: una búsqueda nueva cancela cualquier respuesta anterior. */
+  const solicitudCodigoRef = useRef(0);
 
   // Los contactos del servidor mandan; lo creado en este dispositivo y aún
   // sin refrescar se conserva.
@@ -625,8 +631,41 @@ export function VenderPos({
 
   const hayMasVisible = catalogoLocal ? catalogoFavorito.length > limiteVisible : hayMas;
 
+  const marcarConsultaCodigo = useCallback((activa: boolean) => {
+    buscandoCodigoRef.current = activa;
+    setBuscandoCodigo(activa);
+  }, []);
+
+  /** Toda consulta nueva invalida la anterior: jamás se aplican dos respuestas de scanner fuera de orden. */
+  const prepararConsultaCodigo = useCallback(() => {
+    const numero = solicitudCodigoRef.current + 1;
+    solicitudCodigoRef.current = numero;
+    marcarConsultaCodigo(false);
+    return numero;
+  }, [marcarConsultaCodigo]);
+
+  const terminarConsultaCodigo = useCallback(
+    (numero: number) => {
+      if (solicitudCodigoRef.current === numero) marcarConsultaCodigo(false);
+    },
+    [marcarConsultaCodigo],
+  );
+
+  const cancelarConsultaCodigo = useCallback(() => {
+    solicitudCodigoRef.current += 1;
+    marcarConsultaCodigo(false);
+  }, [marcarConsultaCodigo]);
+
+  // Defensa en profundidad: si cualquier modal o F9 llega a abrirse mientras
+  // una consulta remota sigue viva, esa respuesta queda cancelada y no puede
+  // agregar una línea detrás del cambio de flujo.
+  useEffect(() => {
+    if ((hayModal || cobroRapido) && buscandoCodigoRef.current) cancelarConsultaCodigo();
+  }, [hayModal, cobroRapido, cancelarConsultaCodigo]);
+
   const buscarCodigo = useCallback(
     async (codigo: string) => {
+      const numero = prepararConsultaCodigo();
       const local = buscarCodigoLocal(catalogoLocalRef.current ?? catalogoRef.current, codigo);
       if (local) {
         carritoRef.current.agregarProducto(local);
@@ -642,12 +681,20 @@ export function VenderPos({
         return;
       }
 
+      marcarConsultaCodigo(true);
       try {
         const resultado = await buscarCodigoPOS({
           codigo,
           terminal_id: terminal.id,
           ...(listaPrecioId ? { lista_precio_id: listaPrecioId } : {}),
         });
+
+        const sigueVigente =
+          solicitudCodigoRef.current === numero &&
+          !hayModalRef.current &&
+          !cobroRapidoRef.current &&
+          !candadoF9Ref.current;
+        if (!sigueVigente) return;
 
         if (!resultado.ok) {
           setAnuncio("No se pudo leer el código de barra. Inténtalo de nuevo.");
@@ -665,10 +712,14 @@ export function VenderPos({
         setBusqueda("");
         setTokenLimpiar((actual) => actual + 1);
       } catch {
-        setAnuncio("No se pudo leer el código de barra. Inténtalo de nuevo.");
+        if (solicitudCodigoRef.current === numero && !hayModalRef.current && !cobroRapidoRef.current) {
+          setAnuncio("No se pudo leer el código de barra. Inténtalo de nuevo.");
+        }
+      } finally {
+        terminarConsultaCodigo(numero);
       }
     },
-    [terminal.id, listaPrecioId],
+    [terminal.id, listaPrecioId, prepararConsultaCodigo, marcarConsultaCodigo, terminarConsultaCodigo],
   );
 
   function agregar(producto: ProductoPOS) {
@@ -744,7 +795,7 @@ export function VenderPos({
   }
 
   function abrirCheckout(origen: OrigenCheckoutPOS) {
-    if (!puedeCobrar || cobroRapido) return;
+    if (!puedeCobrar || cobroRapido || buscandoCodigoRef.current) return;
     setOrigenCheckout(origen);
     setCheckoutAbierto(true);
   }
@@ -773,7 +824,7 @@ export function VenderPos({
   async function cobrarRapidoF9() {
     // Candado síncrono: dos F9 seguidos (o auto-repetición de tecla) no pueden
     // cruzarse antes de que React re-renderice con `cobroRapido` en true.
-    if (candadoF9Ref.current || cobroRapido || hayModal || !puedeCobrar) return;
+    if (candadoF9Ref.current || cobroRapido || hayModal || !puedeCobrar || buscandoCodigoRef.current) return;
     const activa = carrito.activa;
     if (activa.cotizacion) return;
 
@@ -847,9 +898,10 @@ export function VenderPos({
           objetivo.isContentEditable);
       if (editable) return;
 
-      // El lector rápido no opera dentro de modales ni durante el cobro F9:
-      // agregaría líneas a mitad de una venta que ya se está registrando.
-      if (hayModalRef.current || cobroRapidoRef.current) {
+      // El lector rápido no opera dentro de modales, durante F9 ni mientras
+      // otra consulta de código sigue viva: agregaría líneas fuera de orden o
+      // a mitad de una venta que ya se está registrando.
+      if (hayModalRef.current || cobroRapidoRef.current || buscandoCodigoRef.current) {
         bufferCodigo.current = "";
         return;
       }
@@ -923,7 +975,7 @@ export function VenderPos({
       texto,
       cantidadResultados: catalogoVisible.length,
       resaltado,
-      puedeCobrar: puedeCobrar && !hayModal && !cobroRapido,
+      puedeCobrar: puedeCobrar && !hayModal && !cobroRapido && !(buscandoCodigo || buscandoCodigoRef.current),
     });
 
     if (accion.tipo === "agregar-resaltado" || accion.tipo === "agregar-unico") {
