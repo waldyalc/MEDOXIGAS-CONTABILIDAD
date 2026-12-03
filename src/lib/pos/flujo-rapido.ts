@@ -19,13 +19,14 @@ import { armarVentaLocalResultado } from "./venta-local";
 /**
  * Flujo rápido de teclado del POS.
  *
- * La parte de entrada es una máquina explícita y pura: primero se resuelve el
- * catálogo/código; solo con el buscador vacío Enter abre cobro. Dentro del
- * cobro, Enter baja por métodos → efectivo → cobrar → nueva venta. Nada aquí
- * imprime ni navega: los componentes ejecutan la acción decidida.
+ * La parte de entrada es una máquina explícita y pura: Enter queda reservado
+ * para cerrar lecturas del scanner; la tecla «+» acepta el catálogo/código y,
+ * solo con el buscador vacío, abre cobro. Dentro del cobro, Enter baja por
+ * métodos → efectivo → cobrar → nueva venta. Nada aquí imprime ni navega: los
+ * componentes ejecutan la acción decidida.
  */
 
-export type AccionEnterCatalogoPOS =
+export type AccionCatalogoPOS =
   | { tipo: "agregar-resaltado"; indice: number }
   | { tipo: "agregar-unico"; indice: 0 }
   | { tipo: "buscar-codigo"; codigo: string }
@@ -36,13 +37,24 @@ export function esCodigoBarrasRapidoPOS(texto: string): boolean {
   return /^\d{4,}$/.test(texto);
 }
 
-/** Prioridad estricta del Enter en catálogo: producto/código siempre gana al cobro. */
-export function resolverEnterCatalogoPOS(entrada: {
+/**
+ * Enter en el buscador es exclusivamente el terminador del scanner. Cualquier
+ * código capturado de 2+ caracteres —incluidos códigos alfanuméricos— se busca
+ * por coincidencia exacta antes que cualquier resultado visual del catálogo.
+ */
+export function resolverEnterCatalogoPOS(entrada: { texto: string }): AccionCatalogoPOS {
+  const codigo = entrada.texto.trim();
+  if (codigo.length >= 2) return { tipo: "buscar-codigo", codigo };
+  return { tipo: "ignorar" };
+}
+
+/** Prioridad estricta de «+» en catálogo: producto/código siempre gana al cobro. */
+export function resolverAceptarCatalogoPOS(entrada: {
   texto: string;
   cantidadResultados: number;
   resaltado: number;
   puedeCobrar: boolean;
-}): AccionEnterCatalogoPOS {
+}): AccionCatalogoPOS {
   const texto = entrada.texto.trim();
 
   if (entrada.resaltado >= 0 && entrada.resaltado < entrada.cantidadResultados) {
@@ -223,15 +235,15 @@ export function esPagoEfectivoExactoPOS(pagos: readonly PagoPOSArmado[], total: 
   return compararMontos(pago.monto, total) === 0;
 }
 
-export type OrigenCheckoutPOS = "manual" | "enter";
+export type OrigenCheckoutPOS = "manual" | "rapido";
 
-/** F8/clic manual nunca autoimprime; solo el flujo iniciado con Enter imprime una copia si quedó exacto. */
+/** F8/clic manual nunca autoimprime; solo el flujo iniciado con «+» imprime una copia si quedó exacto. */
 export function copiasImpresionCheckoutPOS(
   origen: OrigenCheckoutPOS,
   pagos: readonly PagoPOSArmado[],
   total: Decimal,
 ): CopiasImpresionDirecta | null {
-  if (origen !== "enter") return null;
+  if (origen !== "rapido") return null;
   return esPagoEfectivoExactoPOS(pagos, total) ? 1 : null;
 }
 

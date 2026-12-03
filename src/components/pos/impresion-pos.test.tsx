@@ -154,14 +154,14 @@ describe("host persistente de impresión directa", () => {
     await esperar(50);
   });
 
-  it("flujo Enter (1 copia): envía exactamente un trabajo QZ y reporta enviada", async () => {
+  it("flujo rápido (1 copia): envía exactamente un trabajo QZ y reporta enviada", async () => {
     const resultados: { id: string; estado: string; trabajos?: number }[] = [];
     await renderizarHost([trabajoFixture(1)], (id, resultado) => {
       resultados.push({ id, estado: resultado.estado, trabajos: "trabajos" in resultado ? resultado.trabajos : 0 });
     });
     await esperar(100);
 
-    expect(qzMock.print, "El flujo Enter envía una sola copia directa").toHaveBeenCalledTimes(1);
+    expect(qzMock.print, "El flujo rápido envía una sola copia directa").toHaveBeenCalledTimes(1);
     expect(qzMock.configs.create).toHaveBeenCalledWith(
       "Térmica POS",
       expect.objectContaining({ jobName: "factura-B0200000007" }),

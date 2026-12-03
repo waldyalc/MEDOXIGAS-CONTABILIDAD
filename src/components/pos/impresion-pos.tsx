@@ -86,7 +86,7 @@ export function ImpresionPos({
   );
 }
 
-/** Trabajo de impresión directa QZ ya decidido por el flujo rápido (Enter = 1 copia, F9 = 2). */
+/** Trabajo de impresión directa QZ ya decidido por el flujo rápido («+» = 1 copia, F9 = 2). */
 export interface TrabajoImpresionDirectaPOS {
   id: string;
   titulo: string;

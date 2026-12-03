@@ -12,6 +12,7 @@ import {
   esPagoEfectivoExactoPOS,
   motivoFallbackImpresionDirecta,
   pagosEfectivoExactoPOS,
+  resolverAceptarCatalogoPOS,
   resolverEnterCatalogoPOS,
   resolverEnterCheckoutPOS,
   resolverEnterScannerPOS,
@@ -26,15 +27,37 @@ import { armarVentaLocalResultado } from "./venta-local";
  */
 
 // ---------------------------------------------------------------------------
-// Máquina de Enter en el catálogo
+// Máquina de Enter en el catálogo: exclusivamente scanner
 // ---------------------------------------------------------------------------
 
-describe("máquina de Enter en catálogo", () => {
+describe("máquina de Enter en catálogo reservada al scanner", () => {
+  it("un código numérico se busca por coincidencia exacta y nunca abre cobro", () => {
+    expect(resolverEnterCatalogoPOS({ texto: "7501000100" })).toEqual({
+      tipo: "buscar-codigo",
+      codigo: "7501000100",
+    });
+  });
+
+  it("un código alfanumérico de scanner también se busca por coincidencia exacta", () => {
+    expect(resolverEnterCatalogoPOS({ texto: "ABC-7501" })).toEqual({ tipo: "buscar-codigo", codigo: "ABC-7501" });
+  });
+
+  it("Enter vacío o demasiado corto no acepta producto ni abre cobro", () => {
+    expect(resolverEnterCatalogoPOS({ texto: "" })).toEqual({ tipo: "ignorar" });
+    expect(resolverEnterCatalogoPOS({ texto: "7" })).toEqual({ tipo: "ignorar" });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Máquina de «+» en el catálogo
+// ---------------------------------------------------------------------------
+
+describe("máquina de aceptar catálogo con la tecla más", () => {
   it("el producto resaltado siempre tiene prioridad, incluso con texto numérico o buscador vacío", () => {
     expect(
-      resolverEnterCatalogoPOS({ texto: "123456", cantidadResultados: 3, resaltado: 1, puedeCobrar: true }),
+      resolverAceptarCatalogoPOS({ texto: "123456", cantidadResultados: 3, resaltado: 1, puedeCobrar: true }),
     ).toEqual({ tipo: "agregar-resaltado", indice: 1 });
-    expect(resolverEnterCatalogoPOS({ texto: "", cantidadResultados: 3, resaltado: 0, puedeCobrar: true })).toEqual({
+    expect(resolverAceptarCatalogoPOS({ texto: "", cantidadResultados: 3, resaltado: 0, puedeCobrar: true })).toEqual({
       tipo: "agregar-resaltado",
       indice: 0,
     });
@@ -42,40 +65,42 @@ describe("máquina de Enter en catálogo", () => {
 
   it("el resultado único con texto tiene prioridad sobre el código y sobre abrir cobro", () => {
     expect(
-      resolverEnterCatalogoPOS({ texto: "martillo", cantidadResultados: 1, resaltado: -1, puedeCobrar: true }),
+      resolverAceptarCatalogoPOS({ texto: "martillo", cantidadResultados: 1, resaltado: -1, puedeCobrar: true }),
     ).toEqual({ tipo: "agregar-unico", indice: 0 });
   });
 
   it("el código de barras numérico se busca y nunca abre el cobro", () => {
     expect(
-      resolverEnterCatalogoPOS({ texto: "7501000100", cantidadResultados: 0, resaltado: -1, puedeCobrar: true }),
+      resolverAceptarCatalogoPOS({ texto: "7501000100", cantidadResultados: 0, resaltado: -1, puedeCobrar: true }),
     ).toEqual({ tipo: "buscar-codigo", codigo: "7501000100" });
   });
 
   it("un texto corto numérico no es código de barras", () => {
-    expect(resolverEnterCatalogoPOS({ texto: "123", cantidadResultados: 0, resaltado: -1, puedeCobrar: true })).toEqual(
-      { tipo: "ignorar" },
-    );
+    expect(
+      resolverAceptarCatalogoPOS({ texto: "123", cantidadResultados: 0, resaltado: -1, puedeCobrar: true }),
+    ).toEqual({ tipo: "ignorar" });
   });
 
-  it("buscador vacío abre el cobro solo si la venta puede cobrarse", () => {
-    expect(resolverEnterCatalogoPOS({ texto: "", cantidadResultados: 5, resaltado: -1, puedeCobrar: true })).toEqual({
+  it("buscador vacío abre el cobro rápido solo si la venta puede cobrarse", () => {
+    expect(resolverAceptarCatalogoPOS({ texto: "", cantidadResultados: 5, resaltado: -1, puedeCobrar: true })).toEqual({
       tipo: "abrir-checkout",
     });
-    expect(resolverEnterCatalogoPOS({ texto: "   ", cantidadResultados: 5, resaltado: -1, puedeCobrar: true })).toEqual(
-      { tipo: "abrir-checkout" },
-    );
+    expect(
+      resolverAceptarCatalogoPOS({ texto: "   ", cantidadResultados: 5, resaltado: -1, puedeCobrar: true }),
+    ).toEqual({ tipo: "abrir-checkout" });
   });
 
   it("buscador vacío no abre el cobro cuando la venta está bloqueada", () => {
-    expect(resolverEnterCatalogoPOS({ texto: "", cantidadResultados: 5, resaltado: -1, puedeCobrar: false })).toEqual({
-      tipo: "ignorar",
-    });
+    expect(resolverAceptarCatalogoPOS({ texto: "", cantidadResultados: 5, resaltado: -1, puedeCobrar: false })).toEqual(
+      {
+        tipo: "ignorar",
+      },
+    );
   });
 
   it("texto sin resultados ni código no hace nada", () => {
     expect(
-      resolverEnterCatalogoPOS({ texto: "xyz no existe", cantidadResultados: 0, resaltado: -1, puedeCobrar: true }),
+      resolverAceptarCatalogoPOS({ texto: "xyz no existe", cantidadResultados: 0, resaltado: -1, puedeCobrar: true }),
     ).toEqual({ tipo: "ignorar" });
   });
 });
@@ -246,7 +271,7 @@ describe("objetos bloqueados para Enter", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Copias por flujo: Enter = 1 exacta, manual = ninguna, F9 = exacta x2
+// Copias por flujo: «+» = 1 exacta, manual = ninguna, F9 = exacta x2
 // ---------------------------------------------------------------------------
 
 describe("copias de impresión directa por flujo", () => {
@@ -283,17 +308,17 @@ describe("copias de impresión directa por flujo", () => {
     expect(copiasImpresionCheckoutPOS("manual", pagos, total)).toBeNull();
   });
 
-  it("origen enter con efectivo exacto imprime 1 copia; con otro método no imprime", () => {
+  it("origen rápido («+») con efectivo exacto imprime 1 copia; con otro método no imprime", () => {
     const exacto: PagoPOSArmado[] = [{ metodo: "efectivo", monto: total, monto_recibido: total }];
-    expect(copiasImpresionCheckoutPOS("enter", exacto, total)).toBe(1);
+    expect(copiasImpresionCheckoutPOS("rapido", exacto, total)).toBe(1);
 
     const conCambio: PagoPOSArmado[] = [{ metodo: "efectivo", monto: total, monto_recibido: "500.00" }];
-    expect(copiasImpresionCheckoutPOS("enter", conCambio, total)).toBe(1);
+    expect(copiasImpresionCheckoutPOS("rapido", conCambio, total)).toBe(1);
 
     const tarjeta: PagoPOSArmado[] = [{ metodo: "tarjeta_credito", monto: total }];
-    expect(copiasImpresionCheckoutPOS("enter", tarjeta, total)).toBeNull();
+    expect(copiasImpresionCheckoutPOS("rapido", tarjeta, total)).toBeNull();
 
-    expect(copiasImpresionCheckoutPOS("enter", [], total)).toBeNull();
+    expect(copiasImpresionCheckoutPOS("rapido", [], total)).toBeNull();
   });
 });
 

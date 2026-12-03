@@ -32,9 +32,11 @@ import { filtrarFavoritosPOS } from "@/lib/pos/favoritos";
 import {
   conTimeoutConsultaPOS,
   ejecutarCobroPOS,
+  esObjetoBloqueadoParaEnterPOS,
   motivoFallbackImpresionDirecta,
   type OrigenCheckoutPOS,
   pagosEfectivoExactoPOS,
+  resolverAceptarCatalogoPOS,
   resolverEnterCatalogoPOS,
   resolverEnterScannerPOS,
   TIMEOUT_BUSQUEDA_CODIGO_POS_MS,
@@ -193,7 +195,7 @@ export function VenderPos({
   const [tokenLimpiar, setTokenLimpiar] = useState(0);
   const [anuncio, setAnuncio] = useState("");
   const [checkoutAbierto, setCheckoutAbierto] = useState(false);
-  /** Cómo se abrió el cobro actual: Enter (flujo rápido, autoimprime 1 copia exacta) o manual (nunca autoimprime). */
+  /** Cómo se abrió el cobro actual: «+» (flujo rápido, autoimprime 1 copia exacta) o manual (nunca autoimprime). */
   const [origenCheckout, setOrigenCheckout] = useState<OrigenCheckoutPOS>("manual");
   /** F9 en curso: bloquea Enter/F8/F9 y el scanner hasta que la venta rápida termina. */
   const [cobroRapido, setCobroRapido] = useState(false);
@@ -693,7 +695,6 @@ export function VenderPos({
       if (local) {
         carritoRef.current.agregarProducto(local);
         ultimoAgregado.current = local.nombre;
-        inputRef.current?.focus();
         setBusqueda("");
         setTokenLimpiar((actual) => actual + 1);
         return;
@@ -755,7 +756,6 @@ export function VenderPos({
         const producto = desdeCodigo(resultado.data);
         carritoRef.current.agregarProducto(producto);
         ultimoAgregado.current = producto.nombre;
-        inputRef.current?.focus();
         setBusqueda("");
         setTokenLimpiar((actual) => actual + 1);
       } catch {
@@ -782,7 +782,11 @@ export function VenderPos({
     carrito.agregarProducto(producto);
     ultimoAgregado.current = producto.nombre;
     setAnuncio(`${producto.nombre} agregado.`);
-    inputRef.current?.focus();
+  }
+
+  function agregarDesdeClick(producto: ProductoPOS) {
+    agregar(producto);
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   }
 
   /** La estrella marca/desmarca sin agregar al carrito (el clic no burbujea). */
@@ -875,7 +879,7 @@ export function VenderPos({
    * y con las mismas condiciones de bloqueo. Cotización cargada, venta sin
    * líneas, sin turno, sin numeración o sin caja: F9 no hace nada. Al guardarse
    * envía 2 copias por impresión directa QZ; si el cliente paga de otra forma,
-   * el caso no es F9 y se cobra con Enter/F8 manual.
+   * el caso no es F9 y se cobra con «+»/F8 manual.
    */
   async function cobrarRapidoF9() {
     // Candado síncrono: dos F9 seguidos (o auto-repetición de tecla) no pueden
@@ -914,7 +918,6 @@ export function VenderPos({
         setAnuncio(`Venta registrada por ${formatoMonedaPOS(totalVenta)}.`);
         if (resultado.origen === "servidor") router.refresh();
         avisarFalloImpresionDirecta(imprimirDirectaVenta(resultado.venta, 2));
-        inputRef.current?.focus();
         return;
       }
 
@@ -942,6 +945,7 @@ export function VenderPos({
   abrirCheckoutRef.current = abrirCheckout;
   const cobrarRapidoF9Ref = useRef(cobrarRapidoF9);
   cobrarRapidoF9Ref.current = cobrarRapidoF9;
+  const aceptarCatalogoRef = useRef<(texto: string) => boolean>(() => false);
 
   useEffect(() => {
     function alTeclear(evento: KeyboardEvent) {
@@ -972,6 +976,11 @@ export function VenderPos({
         return;
       }
 
+      if (evento.key === "+") {
+        bufferCodigo.current = "";
+        return;
+      }
+
       if (evento.key.length !== 1) return;
       const ahora = Date.now();
       if (ahora - ultimaTecla.current > 100) bufferCodigo.current = "";
@@ -994,6 +1003,12 @@ export function VenderPos({
       }
       if (hayModal) return;
 
+      if (evento.key === "+") {
+        if (evento.defaultPrevented || esObjetoBloqueadoParaEnterPOS(evento.target)) return;
+        if (aceptarCatalogoRef.current(inputRef.current?.value ?? "")) evento.preventDefault();
+        return;
+      }
+
       if (evento.key === "F8") {
         evento.preventDefault();
         // F8 abre el cobro manual de siempre: nunca autoimprime.
@@ -1013,7 +1028,7 @@ export function VenderPos({
           setBusqueda("");
           setTokenLimpiar((actual) => actual + 1);
         }
-        input.focus();
+        if (document.activeElement === input) input.blur();
       }
     }
 
@@ -1021,13 +1036,24 @@ export function VenderPos({
     return () => window.removeEventListener("keydown", alPresionar);
   }, [hayModal]);
 
-  /**
-   * Enter en el buscador, decidido por la máquina pura `resolverEnterCatalogoPOS`:
-   * primero el producto resaltado, el resultado único o el código de barras;
-   * solo con el buscador vacío abre el cobro en modo flujo rápido.
-   */
+  /** Enter en el buscador solo termina lecturas del scanner y busca coincidencia exacta. */
   function onEnter(texto: string): boolean {
-    const accion = resolverEnterCatalogoPOS({
+    const accion = resolverEnterCatalogoPOS({ texto });
+    if (accion.tipo !== "buscar-codigo") return false;
+
+    setBusqueda("");
+    setTokenLimpiar((actual) => actual + 1);
+    void buscarCodigo(accion.codigo);
+    return true;
+  }
+
+  /**
+   * «+» es la tecla de aceptar del catálogo: primero el producto resaltado, el
+   * resultado único o el código de barras; solo con el buscador vacío abre el
+   * cobro en modo flujo rápido.
+   */
+  function aceptarCatalogo(texto: string): boolean {
+    const accion = resolverAceptarCatalogoPOS({
       texto,
       cantidadResultados: catalogoVisible.length,
       resaltado,
@@ -1051,12 +1077,14 @@ export function VenderPos({
     }
 
     if (accion.tipo === "abrir-checkout") {
-      abrirCheckout("enter");
+      abrirCheckout("rapido");
       return true;
     }
 
     return false;
   }
+
+  aceptarCatalogoRef.current = aceptarCatalogo;
 
   function onMover(delta: number) {
     if (catalogoVisible.length === 0) {
@@ -1205,6 +1233,7 @@ export function VenderPos({
             cantidades={cantidades}
             onBuscar={setBusqueda}
             onEnter={onEnter}
+            onAceptar={aceptarCatalogo}
             onMover={onMover}
             onFavoritos={() => {
               setFavoritos((actual) => !actual);
@@ -1217,7 +1246,7 @@ export function VenderPos({
               if (catalogoLocal) setLimiteLocal({ clave: claveLimite, valor: limiteVisible + TAMANO_LOTE });
               else void cargarCatalogo(false);
             }}
-            onAgregar={agregar}
+            onAgregar={agregarDesdeClick}
             onFavorito={alternarFavoritoProducto}
             esFavorito={esFavorito}
             limpiarToken={tokenLimpiar}
@@ -1241,7 +1270,7 @@ export function VenderPos({
               onCobrar={() => abrirCheckout("manual")}
               onCargarCotizacion={() => setCargarCotizacionAbierto(true)}
               onGuardarCotizacion={() => void guardarCotizacion()}
-              onCancelarVenta={() => inputRef.current?.focus()}
+              onCancelarVenta={() => undefined}
               onAnunciar={setAnuncio}
               onImprimir={setImpresionDoc}
               onContactoCreado={onContactoCreado}
@@ -1304,7 +1333,6 @@ export function VenderPos({
                 onGuardarCotizacion={() => void guardarCotizacion()}
                 onCancelarVenta={() => {
                   setSheetAbierto(false);
-                  inputRef.current?.focus();
                 }}
                 onAnunciar={setAnuncio}
                 onImprimir={setImpresionDoc}
@@ -1324,7 +1352,6 @@ export function VenderPos({
         abierto={checkoutAbierto}
         onCerrar={() => {
           setCheckoutAbierto(false);
-          inputRef.current?.focus();
         }}
         terminal={terminal}
         turno={turnoActual}
@@ -1347,7 +1374,6 @@ export function VenderPos({
         contactoNombre={filtroCotizacionNombre}
         onCerrar={() => {
           setCargarCotizacionAbierto(false);
-          inputRef.current?.focus();
         }}
       />
 
@@ -1389,7 +1415,6 @@ export function VenderPos({
               onNuevaVenta={() => {
                 carrito.vaciarPestana();
                 setConfirmacionCotizacion(null);
-                inputRef.current?.focus();
               }}
               onVerHistorial={() => undefined}
               onCerrar={() => setConfirmacionCotizacion(null)}

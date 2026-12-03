@@ -166,7 +166,7 @@ function CheckoutHarness({ onImprimirDirecta }: { onImprimirDirecta?: ImprimirDi
         consumidorFinalId={IDS.consumidorFinal}
         plantillaTicket={PLANTILLA_TICKET_DEFECTO}
         onVerHistorial={() => undefined}
-        origenApertura="enter"
+        origenApertura="rapido"
         onImprimirDirecta={onImprimirDirecta}
       />
     </>

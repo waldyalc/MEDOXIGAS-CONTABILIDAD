@@ -151,7 +151,7 @@ export function CheckoutPos({
   plantillaTicket: PlantillaTicket;
   onVerHistorial: (ncf: string | null) => void;
   /**
-   * Cómo se abrió el cobro: F8/clic es manual y nunca autoimprime; Enter en el
+   * Cómo se abrió el cobro: F8/clic es manual y nunca autoimprime; «+» con el
    * buscador vacío es el flujo rápido y una venta en efectivo exacto envía 1
    * copia directa por QZ al guardarse.
    */
@@ -460,7 +460,7 @@ export function CheckoutPos({
       toast.add({ type: "success", title: "Venta registrada." });
       if (resultado.origen === "servidor") router.refresh();
 
-      // Flujo rápido Enter: efectivo exacto envía 1 copia directa por QZ. F8 y
+      // Flujo rápido «+»: efectivo exacto envía 1 copia directa por QZ. F8 y
       // el clic manual nunca autoimprimen. Si QZ falla la venta ya quedó
       // guardada: la confirmación muestra el fallback y el toast global lo
       // conserva aunque el cajero ya haya cerrado con «Nueva venta».

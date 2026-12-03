@@ -5,7 +5,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ProductoPOSCodigo } from "@/lib/pos/tipos";
+import type { ProductoPOS, ProductoPOSCodigo } from "@/lib/pos/tipos";
 import { PLANTILLA_TICKET_DEFECTO } from "@/lib/pos/tipos";
 
 const mocks = vi.hoisted(() => ({
@@ -198,6 +198,23 @@ const PRODUCTO_CODIGO: ProductoPOSCodigo = {
   codigo: "7501000100",
 };
 
+const PRODUCTO_CATALOGO: ProductoPOS = {
+  producto_id: PRODUCTO_CODIGO.producto_id,
+  nombre: PRODUCTO_CODIGO.nombre,
+  referencia: PRODUCTO_CODIGO.referencia,
+  marca: PRODUCTO_CODIGO.marca,
+  tipo: PRODUCTO_CODIGO.tipo,
+  categoria_id: null,
+  favorito_pos: PRODUCTO_CODIGO.favorito_pos,
+  imagen_path: PRODUCTO_CODIGO.imagen_path,
+  unidad_medida: PRODUCTO_CODIGO.unidad_nombre,
+  precio: PRODUCTO_CODIGO.precio,
+  itbis_tasa: PRODUCTO_CODIGO.itbis_tasa,
+  stock: PRODUCTO_CODIGO.stock,
+  disponible: PRODUCTO_CODIGO.disponible,
+  unidades: [],
+};
+
 const raices: { root: Root; contenedor: HTMLDivElement }[] = [];
 
 function diferida<T>() {
@@ -253,7 +270,7 @@ function buscador(): HTMLInputElement {
   return input;
 }
 
-async function renderizarVender(timeoutBusquedaCodigoMs?: number) {
+async function renderizarVender(timeoutBusquedaCodigoMs?: number, productosIniciales: ProductoPOS[] = []) {
   const contenedor = document.createElement("div");
   document.body.appendChild(contenedor);
   const root = createRoot(contenedor);
@@ -272,7 +289,7 @@ async function renderizarVender(timeoutBusquedaCodigoMs?: number) {
         }}
         turno={{ id: IDS.turno, numero: 4 }}
         empresa={null}
-        productos={[]}
+        productos={productosIniciales}
         categorias={[]}
         impuestos={[]}
         numeraciones={[NUMERACION]}
@@ -320,6 +337,112 @@ afterEach(async () => {
   window.localStorage.clear();
 });
 
+describe("foco y atajos del catálogo POS", () => {
+  it("el buscador no toma el foco al entrar; F2 enfoca y Escape vacío lo suelta", async () => {
+    await renderizarVender();
+
+    const input = buscador();
+    expect(document.activeElement, "entrar al POS no debe dejar el cursor como si el cajero fuera a escribir").not.toBe(
+      input,
+    );
+
+    await presionarTeclaGlobal("F2");
+    expect(document.activeElement).toBe(input);
+
+    await act(async () => {
+      input.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    expect(document.activeElement, "Escape con el buscador vacío devuelve el POS al modo atajos").not.toBe(input);
+  });
+
+  it("el clic en un producto suelta el foco; Enter no abre cobro y la tecla más sí", async () => {
+    mocks.buscarCatalogoPOS.mockResolvedValue({ ok: true, data: [PRODUCTO_CATALOGO] });
+    await renderizarVender(undefined, [PRODUCTO_CATALOGO]);
+
+    const input = buscador();
+    input.focus();
+    expect(document.activeElement).toBe(input);
+
+    const botonAgregar = document.body.querySelector<HTMLButtonElement>(
+      `button[aria-label="Agregar ${PRODUCTO_CATALOGO.nombre}"]`,
+    );
+    if (!botonAgregar) throw new Error("no se renderizó la tarjeta del producto de prueba");
+    await act(async () => botonAgregar.click());
+
+    expect(mocks.carrito.agregarProducto).toHaveBeenCalledWith(
+      expect.objectContaining({ producto_id: PRODUCTO_CATALOGO.producto_id }),
+    );
+    expect(document.activeElement, "un clic en producto no puede devolver el cursor al buscador").not.toBe(input);
+
+    await presionarEnter(document.body);
+    expect(
+      document.querySelector("[data-testid='checkout-pos-abierto']"),
+      "Enter vacío queda reservado al scanner y nunca abre cobro",
+    ).toBeNull();
+
+    await presionarTeclaGlobal("+");
+    expect(
+      document.querySelector("[data-testid='checkout-pos-abierto']"),
+      "la tecla más abre el cobro rápido aunque el buscador no tenga foco",
+    ).not.toBeNull();
+  });
+
+  it("el scanner dentro del buscador prioriza un código alfanumérico exacto y lo pone en el carrito", async () => {
+    await renderizarVender(undefined, [{ ...PRODUCTO_CATALOGO, referencia: "ABC-7501" }]);
+
+    const input = buscador();
+    input.focus();
+    await escribir(input, "ABC-7501");
+    await presionarEnter(input);
+    await esperarCiclo();
+
+    expect(mocks.carrito.agregarProducto).toHaveBeenCalledTimes(1);
+    expect(mocks.carrito.agregarProducto).toHaveBeenCalledWith(
+      expect.objectContaining({ producto_id: PRODUCTO_CATALOGO.producto_id }),
+    );
+    expect(mocks.buscarCodigoPOS, "la referencia local exacta se resuelve sin consulta remota").not.toHaveBeenCalled();
+    expect(document.querySelector("[data-testid='checkout-pos-abierto']")).toBeNull();
+    expect(input.value, "el buscador queda listo para la siguiente lectura").toBe("");
+  });
+
+  it("F8 abre el cobro manual aunque ningún input tenga foco", async () => {
+    await renderizarVender();
+
+    expect(document.activeElement).not.toBe(buscador());
+    await presionarTeclaGlobal("F8");
+
+    expect(document.querySelector("[data-testid='checkout-pos-abierto']")).not.toBeNull();
+  });
+
+  it("el scanner fuera del buscador agrega el código sin abrir también el checkout", async () => {
+    await renderizarVender(undefined, [{ ...PRODUCTO_CATALOGO, referencia: "7501000100" }]);
+
+    for (const tecla of "7501000100") {
+      await act(async () => {
+        document.body.dispatchEvent(
+          new window.KeyboardEvent("keydown", { key: tecla, bubbles: true, cancelable: true }),
+        );
+      });
+    }
+    await presionarEnter(document.body);
+
+    expect(mocks.carrito.agregarProducto).toHaveBeenCalledTimes(1);
+    expect(document.querySelector("[data-testid='checkout-pos-abierto']")).toBeNull();
+    expect(mocks.buscarCodigoPOS, "la referencia local se resuelve sin consulta remota").not.toHaveBeenCalled();
+  });
+
+  it("F9 dispara el cobro rápido aunque ningún input tenga foco", async () => {
+    await renderizarVender();
+
+    expect(document.activeElement).not.toBe(buscador());
+    await presionarTeclaGlobal("F9");
+    await esperarCiclo();
+
+    expect(mocks.offline.encolar).toHaveBeenCalledTimes(1);
+    expect(document.querySelector("[data-testid='checkout-pos-abierto']")).toBeNull();
+  });
+});
+
 describe("integración del scanner con el flujo rápido del POS", () => {
   it("con búsqueda remota pendiente Enter/F8/F9 no abren cobro y la respuesta tardía tras otro flujo no agrega", async () => {
     const pendiente = diferida<{ ok: true; data: ProductoPOSCodigo }>();
@@ -332,7 +455,7 @@ describe("integración del scanner con el flujo rápido del POS", () => {
     expect(mocks.buscarCodigoPOS).toHaveBeenCalledTimes(1);
     expect(input.value).toBe("");
 
-    await presionarEnter(input);
+    await presionarTeclaGlobal("+");
     await presionarTeclaGlobal("F8");
     await presionarTeclaGlobal("F9");
 
@@ -423,7 +546,7 @@ describe("integración del scanner con el flujo rápido del POS", () => {
       expect(mocks.buscarCodigoPOS).toHaveBeenCalledTimes(1);
       expect(document.body.textContent).toContain("Buscando código…");
 
-      await presionarEnter(input);
+      await presionarTeclaGlobal("+");
       await presionarTeclaGlobal("F8");
       await presionarTeclaGlobal("F9");
       expect(document.querySelector("[data-testid='checkout-pos-abierto']")).toBeNull();
@@ -452,14 +575,14 @@ describe("integración del scanner con el flujo rápido del POS", () => {
         "la respuesta posterior al timeout ya está invalidada",
       ).not.toHaveBeenCalled();
 
-      await presionarEnter(input);
+      await presionarTeclaGlobal("+");
       await act(async () => {
         vi.advanceTimersByTime(0);
         await Promise.resolve();
       });
       expect(
         document.querySelector("[data-testid='checkout-pos-abierto']"),
-        "después del timeout Enter vuelve a poder abrir el cobro",
+        "después del timeout la tecla más vuelve a poder abrir el cobro",
       ).not.toBeNull();
     } finally {
       vi.useRealTimers();

@@ -42,13 +42,16 @@ const flujo = readFileSync(FLUJO, "utf8");
  * diálogo, F9, el host persistente o el fallback visible), este test falla.
  */
 describe("cableado del flujo rápido de teclado POS", () => {
-  test("el buscador vacío abre el cobro en modo enter y el catálogo decide por la máquina pura", () => {
-    expect(vender).toContain("resolverEnterCatalogoPOS({");
-    expect(vender).toContain('abrirCheckout("enter")');
-    expect(vender).toContain("accion.tipo");
-    expect(buscador, "El input del buscador sigue siendo el único Enter de catálogo").toContain(
-      "onEnter(texto.trim())",
+  test("Enter queda reservado al scanner y la tecla más decide el catálogo/cobro por la máquina pura", () => {
+    expect(vender).toContain("resolverEnterCatalogoPOS({ texto })");
+    expect(vender).toContain("resolverAceptarCatalogoPOS({");
+    expect(vender).toContain('evento.key === "+"');
+    expect(vender).toContain('abrirCheckout("rapido")');
+    expect(vender, "ya no existe un Enter global de catálogo que compita con el scanner").not.toContain(
+      "onEnterCatalogoRef",
     );
+    expect(buscador, "Enter en el input solo termina lectura de scanner").toContain("onEnter(texto.trim())");
+    expect(buscador, "la tecla más también acepta cuando el buscador tiene foco").toContain("onAceptar(texto.trim())");
   });
 
   test("F8 abre manual y F9 cobra exacto sin abrir checkout", () => {
