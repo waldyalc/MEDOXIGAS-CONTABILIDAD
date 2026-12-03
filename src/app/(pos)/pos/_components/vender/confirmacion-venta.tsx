@@ -7,7 +7,6 @@ import { ImpresionPos } from "@/components/pos/impresion-pos";
 import { TicketPos } from "@/components/pos/ticket-pos";
 import { Button } from "@/components/ui/button";
 import { formatoMoneda } from "@/lib/facturacion/formato";
-import type { Empresa } from "@/lib/facturacion/tipos";
 import { armarTicketCotizacion, armarTicketFactura } from "@/lib/pos/impresion";
 import type { CotizacionPOSResultado, PlantillaTicket, VentaPOSResultado } from "@/lib/pos/tipos";
 
@@ -25,10 +24,7 @@ export function ConfirmacionVenta({
 }: {
   venta?: VentaPOSResultado | null;
   cotizacion?: CotizacionPOSResultado | null;
-  empresa: Empresa | null;
   plantillaTicket: PlantillaTicket;
-  plantillaFactura: { mostrarLogo: boolean; notas: string; terminos: string };
-  plantillaCotizacion: { mostrarLogo: boolean; notas: string; terminos: string };
   onNuevaVenta: () => void;
   onVerHistorial: (ncf: string | null) => void;
   onCerrar: () => void;

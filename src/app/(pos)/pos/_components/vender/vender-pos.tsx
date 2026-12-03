@@ -120,8 +120,6 @@ export function VenderPos({
   contactos,
   consumidorFinalId,
   cuentas,
-  plantillaFactura,
-  plantillaCotizacion,
 }: {
   terminal: {
     id: string;
@@ -143,8 +141,6 @@ export function VenderPos({
   contactos: ContactoResumen[];
   consumidorFinalId: string | null;
   cuentas: { id: string; nombre: string; es_caja_banco?: boolean; tipo_banco?: string | null }[];
-  plantillaFactura: { mostrarLogo: boolean; notas: string; terminos: string };
-  plantillaCotizacion: { mostrarLogo: boolean; notas: string; terminos: string };
 }) {
   const router = useRouter();
   const carrito = useCarritoPOS();
@@ -1039,8 +1035,6 @@ export function VenderPos({
         contactos={listaContactos}
         consumidorFinalId={consumidorFinalId}
         plantillaTicket={terminal.plantilla_ticket}
-        plantillaFactura={plantillaFactura}
-        plantillaCotizacion={plantillaCotizacion}
         onVerHistorial={verHistorial}
       />
 
@@ -1088,10 +1082,7 @@ export function VenderPos({
           {confirmacionCotizacion ? (
             <ConfirmacionVenta
               cotizacion={confirmacionCotizacion}
-              empresa={empresa}
               plantillaTicket={terminal.plantilla_ticket}
-              plantillaFactura={plantillaFactura}
-              plantillaCotizacion={plantillaCotizacion}
               onNuevaVenta={() => {
                 carrito.vaciarPestana();
                 setConfirmacionCotizacion(null);

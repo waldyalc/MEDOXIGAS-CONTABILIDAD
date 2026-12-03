@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { armarCartaFactura, armarTicketFactura } from "./impresion";
+import { armarTicketFactura } from "./impresion";
 import { PLANTILLA_TICKET_DEFECTO } from "./tipos";
 import { armarVentaLocalResultado } from "./venta-local";
 
@@ -68,7 +68,7 @@ const ENTRADA_BASE = {
 };
 
 describe("venta local-first (resultado y ticket oficial sin POS-LOCAL)", () => {
-  it("arma una VentaPOSResultado lista para ConfirmacionVenta, TicketPos oficial y PDF Carta", () => {
+  it("arma una VentaPOSResultado lista para ConfirmacionVenta y TicketPos oficial", () => {
     const venta = armarVentaLocalResultado(ENTRADA_BASE);
 
     expect(venta.factura.ncf).toBe("B0200000145");
@@ -87,10 +87,6 @@ describe("venta local-first (resultado y ticket oficial sin POS-LOCAL)", () => {
       { etiqueta: "Total recibido", valor: "RD$200.00" },
       { etiqueta: "Cambio", valor: "RD$70.02" },
     ]);
-
-    const carta = armarCartaFactura(venta, { mostrarLogo: false });
-    expect(carta.factura.ncf).toBe("B0200000145");
-    expect(carta.factura.total).toBe(129.98);
   });
 
   it("imprime «Método de pago: Tarjeta» unificado y respeta el banco destino en transferencia", () => {

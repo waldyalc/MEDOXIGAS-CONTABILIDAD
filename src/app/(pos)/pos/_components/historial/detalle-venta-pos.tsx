@@ -12,7 +12,6 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatoCantidad, formatoMoneda } from "@/lib/facturacion/formato";
-import type { Empresa } from "@/lib/facturacion/tipos";
 import { formatoDia, formatoFechaHora } from "@/lib/formato";
 import { guardarDetalleVentaOffline, leerDetalleVentaOffline } from "@/lib/pos/cache-vistas-offline";
 import { armarTicketFactura } from "@/lib/pos/impresion";
@@ -35,9 +34,7 @@ export function DetalleVentaPos({
 }: {
   facturaId: string | null;
   onCerrar: () => void;
-  empresa: Empresa | null;
   plantillaTicket: PlantillaTicket;
-  plantillaFactura: { mostrarLogo: boolean; notas: string; terminos: string };
   puedeEscribir: boolean;
 }) {
   const router = useRouter();

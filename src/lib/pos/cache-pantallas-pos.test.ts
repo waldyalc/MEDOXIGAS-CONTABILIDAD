@@ -77,7 +77,6 @@ function snapshotHistorial(cambios: Partial<SnapshotHistorialPos> = {}): Snapsho
     hasta: "2026-11-26",
     empresa: null,
     plantillaTicket: PLANTILLA_TICKET_DEFECTO,
-    plantillaFactura: { mostrarLogo: true, notas: "", terminos: "" },
     puedeEscribir: true,
     hayFiltros: false,
     error: null,

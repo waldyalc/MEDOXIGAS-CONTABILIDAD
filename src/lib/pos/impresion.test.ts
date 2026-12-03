@@ -1,9 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { facturaVentaAPdf, nombreArchivoFacturaPdf } from "./factura-pdf";
 import {
-  armarCartaCotizacion,
-  armarCartaFactura,
   armarTicketCierre,
   armarTicketCotizacion,
   armarTicketCotizacionVista,
@@ -548,56 +545,5 @@ describe("armarTicketMovimiento", () => {
     const ticket = armarTicketMovimiento(movimientoEjemplo(), null, { incluirEfectivoEsperado: false });
 
     expect(valor(ticket.totales, "Efectivo esperado después")).toBeUndefined();
-  });
-});
-
-describe("armarCartaFactura", () => {
-  test("produce props numéricas para DocumentoPapel y completa la plantilla Carta", () => {
-    const carta = armarCartaFactura(ventaEjemplo(), {
-      mostrarLogo: true,
-      notas: "Gracias por preferirnos",
-      terminos: "Pago a 30 días",
-    });
-
-    expect(carta.tipo).toBe("factura");
-    expect(carta.empresa?.nombre).toBe("Medoxigas ALC, SRL");
-    expect(carta.factura.total).toBe(236);
-    expect(carta.factura.notas).toBe("Gracias por preferirnos");
-    expect(carta.factura.terminos).toBe("Pago a 30 días");
-    expect(carta.lineas[0]).toMatchObject({ cantidad: 2, precio: 100, total: 236 });
-    expect(carta.contacto.rnc_cedula).toBe("22222222222");
-    expect(carta.mostrarLogo).toBe(true);
-  });
-});
-
-describe("armarCartaCotizacion", () => {
-  test("produce la DocumentoVista de cotización con montos numéricos", () => {
-    const carta = armarCartaCotizacion(cotizacionEjemplo(), { mostrarLogo: false });
-
-    expect(carta.tipo).toBe("cotizacion");
-    expect(carta.mostrarLogo).toBe(false);
-    expect(carta.vista.documento.estado).toBe("abierta");
-    expect(carta.vista.documento.factura_id).toBeNull();
-    expect(carta.vista.documento.total).toBe(236);
-    expect(carta.vista.lineas[0]).toMatchObject({ cantidad: 2, precio: 100, total: 236 });
-    expect(carta.vista.facturaRelacionada).toBeNull();
-    expect(carta.vista.empresa?.rnc).toBe("131234567");
-  });
-});
-
-describe("facturaVentaAPdf", () => {
-  test("genera un PDF Carta real con datos completos de la venta", async () => {
-    const venta = ventaEjemplo();
-    const blob = await facturaVentaAPdf(venta, {
-      mostrarLogo: false,
-      notas: "Nota de prueba",
-      terminos: "Término de prueba",
-    });
-
-    expect(blob.type).toBe("application/pdf");
-    expect(blob.size).toBeGreaterThan(1_000);
-    const inicio = new Uint8Array(await blob.arrayBuffer()).slice(0, 5);
-    expect(new TextDecoder().decode(inicio)).toBe("%PDF-");
-    expect(nombreArchivoFacturaPdf(venta)).toBe("factura-B0200000015.pdf");
   });
 });
