@@ -71,6 +71,7 @@ export type AccionEnterCheckoutPOS =
   | { tipo: "nueva-venta" }
   | { tipo: "elegir-efectivo" }
   | { tipo: "cobrar-efectivo" }
+  | { tipo: "efectivo-insuficiente" }
   | { tipo: "ignorar" };
 
 /** Máquina de Enter dentro de «Pagar factura» y su confirmación. */
@@ -80,12 +81,14 @@ export function resolverEnterCheckoutPOS(entrada: {
   vista: VistaCheckoutRapidoPOS;
   modo: ModoCheckoutRapidoPOS;
   ctaDeshabilitado: boolean;
+  /** Enter es la trayectoria rápida de contado: no puede convertir un faltante en crédito accidental. */
+  efectivoInsuficiente?: boolean;
 }): AccionEnterCheckoutPOS {
   if (entrada.ventaRegistrada) return { tipo: "nueva-venta" };
   if (entrada.enviando) return { tipo: "ignorar" };
   if (entrada.vista === "metodos") return { tipo: "elegir-efectivo" };
   if (entrada.vista === "detalle" && entrada.modo === "efectivo" && !entrada.ctaDeshabilitado) {
-    return { tipo: "cobrar-efectivo" };
+    return entrada.efectivoInsuficiente === true ? { tipo: "efectivo-insuficiente" } : { tipo: "cobrar-efectivo" };
   }
   return { tipo: "ignorar" };
 }

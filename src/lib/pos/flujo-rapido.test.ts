@@ -102,6 +102,18 @@ describe("máquina de Enter en checkout", () => {
     });
   });
 
+  it("en detalle efectivo con monto insuficiente no cobra: exige decisión manual para parcial/crédito", () => {
+    expect(
+      resolverEnterCheckoutPOS({
+        ...base,
+        vista: "detalle",
+        modo: "efectivo",
+        ctaDeshabilitado: false,
+        efectivoInsuficiente: true,
+      }),
+    ).toEqual({ tipo: "efectivo-insuficiente" });
+  });
+
   it("en detalle de otros métodos no cobra: tarjeta/transferencia/combinado/crédito no son flujo rápido", () => {
     for (const modo of ["tarjeta", "transferencia", "combinado", "credito"] as const) {
       expect(resolverEnterCheckoutPOS({ ...base, vista: "detalle", modo, ctaDeshabilitado: false })).toEqual({

@@ -181,6 +181,8 @@ export function CheckoutPos({
   const [imprimiendoSoporte, setImprimiendoSoporte] = useState(false);
   /** Fallo de la copia directa del flujo Enter: se muestra en la confirmación junto a «Imprimir ticket». */
   const [falloImpresionDirecta, setFalloImpresionDirecta] = useState<string | null>(null);
+  /** Aviso de la trayectoria Enter: un faltante en efectivo nunca se convierte en crédito por una tecla. */
+  const [avisoEfectivoInsuficiente, setAvisoEfectivoInsuficiente] = useState(false);
 
   const total = totales.total;
   const cotizacion = activa.cotizacion;
@@ -231,6 +233,7 @@ export function CheckoutPos({
     setPendiente(null);
     setImprimiendoSoporte(false);
     setFalloImpresionDirecta(null);
+    setAvisoEfectivoInsuficiente(false);
   }, [abierto, bancoPreseleccionado]);
 
   useEffect(() => {
@@ -259,6 +262,12 @@ export function CheckoutPos({
   const aplicadoEfectivo = simpleEfectivo ? menor(recibidoNum, total) : "0.00";
   const cambioEfectivo = simpleEfectivo ? centavosATexto(Math.max(0, centavos(recibidoNum) - centavos(total))) : "0.00";
   const creditoEfectivo = centavosATexto(Math.max(0, centavos(total) - centavos(aplicadoEfectivo)));
+  const efectivoInsuficienteParaEnter =
+    recibidoNum !== null && Number(recibidoNum) > 0 && compararMontos(recibidoNum, total) < 0;
+
+  useEffect(() => {
+    if (!efectivoInsuficienteParaEnter) setAvisoEfectivoInsuficiente(false);
+  }, [efectivoInsuficienteParaEnter]);
 
   const aplicadoOtro = aplicadoSimple ?? "0.00";
   const excedeOtro = compararMontos(aplicadoOtro, total) > 0;
@@ -403,6 +412,7 @@ export function CheckoutPos({
     }
     setAviso(false);
     setError(null);
+    setAvisoEfectivoInsuficiente(false);
     setEnviando(true);
     setPerdido(false);
     setPendiente(null);
@@ -452,12 +462,19 @@ export function CheckoutPos({
 
       // Flujo rápido Enter: efectivo exacto envía 1 copia directa por QZ. F8 y
       // el clic manual nunca autoimprimen. Si QZ falla la venta ya quedó
-      // guardada y la confirmación muestra el fallback junto a «Imprimir ticket».
+      // guardada: la confirmación muestra el fallback y el toast global lo
+      // conserva aunque el cajero ya haya cerrado con «Nueva venta».
       const copias = copiasImpresionCheckoutPOS(origenApertura, resultado.pagos, totalCobrado);
       if (copias !== null && onImprimirDirecta) {
         void onImprimirDirecta(resultado.venta, copias).then((resultadoImpresion) => {
           const motivo = motivoFallbackImpresionDirecta(resultadoImpresion);
-          if (motivo) setFalloImpresionDirecta(motivo);
+          if (!motivo) return;
+          setFalloImpresionDirecta(motivo);
+          toast.add({
+            type: "warning",
+            title: "La venta se guardó, pero la impresión automática no se envió.",
+            description: `Reimprime el ticket desde el Historial. ${motivo}`,
+          });
         });
       }
     } finally {
@@ -492,6 +509,7 @@ export function CheckoutPos({
       vista,
       modo,
       ctaDeshabilitado,
+      efectivoInsuficiente: efectivoInsuficienteParaEnter,
     });
     if (accion.tipo === "ignorar") return;
 
@@ -502,6 +520,10 @@ export function CheckoutPos({
     }
     if (accion.tipo === "elegir-efectivo") {
       elegirMetodo("efectivo");
+      return;
+    }
+    if (accion.tipo === "efectivo-insuficiente") {
+      setAvisoEfectivoInsuficiente(true);
       return;
     }
     void cobrar();
@@ -648,6 +670,15 @@ export function CheckoutPos({
               {error ? (
                 <Alert variant="destructive">
                   <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              ) : null}
+
+              {avisoEfectivoInsuficiente ? (
+                <Alert variant="destructive">
+                  <AlertDescription>
+                    El efectivo recibido no cubre el total. Enter solo cobra pagos completos; para un cobro parcial o
+                    crédito usa el botón manual «Cobrar».
+                  </AlertDescription>
                 </Alert>
               ) : null}
 
