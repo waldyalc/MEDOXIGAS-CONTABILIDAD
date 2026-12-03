@@ -196,8 +196,8 @@ describe("cargar cotización en el carrito", () => {
 
 describe("enlace cotización ↔ factura", () => {
   test("la venta desde cotización manda cotizacion_id y no reenvía las líneas", () => {
-    const checkout = readFileSync(join(VENDER, "checkout-pos.tsx"), "utf8");
-    expect(checkout).toContain("cotizacion ? { cotizacion_id: cotizacion.id } : { lineas: lineasPayload() }");
+    const flujo = readFileSync(join(process.cwd(), "src", "lib", "pos", "flujo-rapido.ts"), "utf8");
+    expect(flujo).toContain("cotizacion ? { cotizacion_id: cotizacion.id } : { lineas: lineasPayload(input.activa) }");
   });
 
   test("getCotizacionOrigen busca la cotización por factura_id", async () => {

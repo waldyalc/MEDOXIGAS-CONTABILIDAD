@@ -7,11 +7,13 @@ const PAGE = join(process.cwd(), "src", "app", "(pos)", "pos", "page.tsx");
 const VENDER = join(process.cwd(), "src", "app", "(pos)", "pos", "_components", "vender", "vender-pos.tsx");
 const PANEL = join(process.cwd(), "src", "app", "(pos)", "pos", "_components", "vender", "panel-factura.tsx");
 const CHECKOUT = join(process.cwd(), "src", "app", "(pos)", "pos", "_components", "vender", "checkout-pos.tsx");
+const FLUJO = join(process.cwd(), "src", "lib", "pos", "flujo-rapido.ts");
 
 const page = readFileSync(PAGE, "utf8");
 const vender = readFileSync(VENDER, "utf8");
 const panel = readFileSync(PANEL, "utf8");
 const checkout = readFileSync(CHECKOUT, "utf8");
+const flujo = readFileSync(FLUJO, "utf8");
 
 /**
  * Candado de la decisión de Waldy: el POS ya no carga ni ofrece vendedor.
@@ -50,11 +52,16 @@ describe("POS sin selector ni carga de vendedor", () => {
   test("checkout no consulta la tabla vendedores y siempre construye la venta con vendedor_id null", () => {
     expect(checkout, "No debe quedar el refresco cliente de la tabla vendedores").not.toContain('.from("vendedores")');
     expect(checkout, "Checkout ya no recibe vendedores iniciales").not.toContain("vendedoresIniciales");
-    expect(
-      checkout,
-      "El payload de venta POS debe forzar null aunque la pestaña restaurada tenga vendedorId",
-    ).toContain("vendedor_id: null");
+    expect(flujo, "La trayectoria compartida tampoco consulta la tabla vendedores").not.toContain(
+      '.from("vendedores")',
+    );
+    expect(flujo, "El payload de venta POS debe forzar null aunque la pestaña restaurada tenga vendedorId").toContain(
+      "vendedor_id: null",
+    );
     expect(checkout, "No debe volver la lectura activa.vendedorId para cobrar").not.toContain(
+      "activa.vendedorId || null",
+    );
+    expect(flujo, "La trayectoria compartida tampoco lee activa.vendedorId para cobrar").not.toContain(
       "activa.vendedorId || null",
     );
   });
@@ -62,10 +69,14 @@ describe("POS sin selector ni carga de vendedor", () => {
   test("la venta local, el ticket soporte y la prefactura nueva no inventan vendedor", () => {
     expect(
       checkout.match(/vendedor: null/g) ?? [],
-      "Checkout debe pasar vendedor null tanto al resultado local como al ticket soporte",
-    ).toHaveLength(2);
-    expect(checkout, "El snapshot offline reencolado no debe revivir un vendedor viejo").toContain(
-      'pestana: { ...activa, vendedorId: "" }',
+      "Checkout conserva vendedor null en el ticket soporte de la venta pendiente",
+    ).toHaveLength(1);
+    expect(
+      flujo.match(/vendedor: null/g) ?? [],
+      "La trayectoria compartida pasa vendedor null al resultado local-first",
+    ).toHaveLength(1);
+    expect(flujo, "El snapshot offline reencolado no debe revivir un vendedor viejo").toContain(
+      'pestana: { ...input.activa, vendedorId: "" }',
     );
     expect(panel, "La prefactura/cotización nueva del panel se imprime sin vendedor").toContain("vendedor: null");
     expect(panel, "El panel no debe resolver vendedores por activa.vendedorId").not.toContain("vendedorActual");

@@ -241,11 +241,14 @@ describe("diseño POS estilo Alegra", () => {
     ).not.toContain("esConsumidorFinal");
 
     const intercepto = checkout.indexOf("setAviso(true)");
-    const escritura = checkout.indexOf("await completarVenta(entrada)");
+    // La trayectoria de escritura vive en `ejecutarCobroPOS` (flujo-rapido.ts):
+    // el toast sigue interceptando antes de cualquier escritura.
+    const escritura = checkout.indexOf("await ejecutarCobroPOS({");
     expect(intercepto, "cobrar() debe mostrar el toast cuando falta el cliente").toBeGreaterThan(-1);
+    expect(escritura, "cobrar() debe llamar a la trayectoria única ejecutarCobroPOS").toBeGreaterThan(-1);
     expect(
       intercepto,
-      "El toast debe mostrarse ANTES de llamar a completarVenta: no se escribe nada si falta el cliente",
+      "El toast debe mostrarse ANTES de la trayectoria de venta: no se escribe nada si falta el cliente",
     ).toBeLessThan(escritura);
   });
 

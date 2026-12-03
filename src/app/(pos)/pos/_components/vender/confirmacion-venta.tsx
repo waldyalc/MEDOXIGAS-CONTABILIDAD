@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Check, Printer } from "@/components/icons";
 import { ImpresionPos } from "@/components/pos/impresion-pos";
 import { TicketPos } from "@/components/pos/ticket-pos";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { formatoMoneda } from "@/lib/facturacion/formato";
 import { armarTicketCotizacion, armarTicketFactura } from "@/lib/pos/impresion";
@@ -18,6 +19,7 @@ export function ConfirmacionVenta({
   venta,
   cotizacion,
   plantillaTicket,
+  falloImpresionDirecta = null,
   onNuevaVenta,
   onVerHistorial,
   onCerrar,
@@ -25,6 +27,11 @@ export function ConfirmacionVenta({
   venta?: VentaPOSResultado | null;
   cotizacion?: CotizacionPOSResultado | null;
   plantillaTicket: PlantillaTicket;
+  /**
+   * Fallback visible del flujo rápido: la impresión directa QZ falló o no está
+   * disponible. La venta ya se guardó; el cajero usa «Imprimir ticket» manual.
+   */
+  falloImpresionDirecta?: string | null;
   onNuevaVenta: () => void;
   onVerHistorial: (ncf: string | null) => void;
   onCerrar: () => void;
@@ -76,6 +83,14 @@ export function ConfirmacionVenta({
         {cotizacion ? <p className="text-sm font-medium">{`Cotización No ${cotizacion.cotizacion.numero}`}</p> : null}
         <p className="text-muted-foreground text-sm">{cliente}</p>
       </div>
+
+      {falloImpresionDirecta ? (
+        <Alert variant="destructive" className="text-left">
+          <AlertDescription>
+            La venta se guardó, pero la impresión automática no se envió. Usa «Imprimir ticket». {falloImpresionDirecta}
+          </AlertDescription>
+        </Alert>
+      ) : null}
 
       <div className="bg-muted/70 flex flex-col items-center gap-0.5 rounded-lg px-8 py-3">
         <span className="text-base">

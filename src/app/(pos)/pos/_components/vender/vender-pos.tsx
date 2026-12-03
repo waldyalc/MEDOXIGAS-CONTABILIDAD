@@ -5,8 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import type { ContactoCreado } from "@/components/contactos/dialogo-nuevo-contacto";
-import { ReceiptText } from "@/components/icons";
-import { ImpresionPos } from "@/components/pos/impresion-pos";
+import { Loader2, ReceiptText } from "@/components/icons";
+import { HostImpresionDirectaPos, ImpresionPos, type TrabajoImpresionDirectaPOS } from "@/components/pos/impresion-pos";
 import { TicketPos } from "@/components/pos/ticket-pos";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,7 @@ import { toast } from "@/components/ui/toast";
 import type { ContactoResumen, Empresa } from "@/lib/facturacion/tipos";
 import type { Impuesto } from "@/lib/impuestos/tipos";
 import type { Numeracion } from "@/lib/numeraciones/tipos";
-import { crearCotizacionPOS, obtenerContactosClientesPOS } from "@/lib/pos/acciones";
+import { completarVenta, crearCotizacionPOS, obtenerContactosClientesPOS } from "@/lib/pos/acciones";
 import { conBloqueoOffline, guardarOffline, leerOffline } from "@/lib/pos/almacen-offline";
 import { cargarCatalogoCompletoOffline } from "@/lib/pos/cache-catalogo-offline";
 import {
@@ -29,9 +29,26 @@ import { type DatosContactoRapidoOffline, guardarContactoOffline } from "@/lib/p
 import { fusionarContactosPOS } from "@/lib/pos/contactos-sync";
 import { enlaceCotizacionPOS, payloadCotizacionPOS } from "@/lib/pos/cotizaciones";
 import { filtrarFavoritosPOS } from "@/lib/pos/favoritos";
-import type { TicketPOSPayload } from "@/lib/pos/impresion";
+import {
+  conTimeoutConsultaPOS,
+  ejecutarCobroPOS,
+  motivoFallbackImpresionDirecta,
+  type OrigenCheckoutPOS,
+  pagosEfectivoExactoPOS,
+  resolverEnterCatalogoPOS,
+  resolverEnterScannerPOS,
+  TIMEOUT_BUSQUEDA_CODIGO_POS_MS,
+} from "@/lib/pos/flujo-rapido";
+import { armarTicketFactura, type TicketPOSPayload } from "@/lib/pos/impresion";
+import type { CopiasImpresionDirecta, ResultadoImpresionDirecta } from "@/lib/pos/impresion-directa";
 import { actualizarPisoNcfLocal } from "@/lib/pos/ncf-local";
-import type { CotizacionPOSResultado, PlantillaTicket, ProductoPOS, ProductoPOSCodigo } from "@/lib/pos/tipos";
+import type {
+  CotizacionPOSResultado,
+  PlantillaTicket,
+  ProductoPOS,
+  ProductoPOSCodigo,
+  VentaPOSResultado,
+} from "@/lib/pos/tipos";
 
 import {
   buscarCatalogoPOS,
@@ -120,6 +137,7 @@ export function VenderPos({
   contactos,
   consumidorFinalId,
   cuentas,
+  timeoutBusquedaCodigoMs = TIMEOUT_BUSQUEDA_CODIGO_POS_MS,
 }: {
   terminal: {
     id: string;
@@ -141,6 +159,8 @@ export function VenderPos({
   contactos: ContactoResumen[];
   consumidorFinalId: string | null;
   cuentas: { id: string; nombre: string; es_caja_banco?: boolean; tipo_banco?: string | null }[];
+  /** Inyección de pruebas; producción usa el mismo límite de 8 s del catálogo POS. */
+  timeoutBusquedaCodigoMs?: number;
 }) {
   const router = useRouter();
   const carrito = useCarritoPOS();
@@ -151,6 +171,7 @@ export function VenderPos({
     marcarCacheClientes,
     tokenRecargaCache,
     operaciones,
+    encolar,
   } = useOfflinePOS();
   const marcarProductosRef = useRef(marcarCacheProductos);
   marcarProductosRef.current = marcarCacheProductos;
@@ -172,6 +193,14 @@ export function VenderPos({
   const [tokenLimpiar, setTokenLimpiar] = useState(0);
   const [anuncio, setAnuncio] = useState("");
   const [checkoutAbierto, setCheckoutAbierto] = useState(false);
+  /** Cómo se abrió el cobro actual: Enter (flujo rápido, autoimprime 1 copia exacta) o manual (nunca autoimprime). */
+  const [origenCheckout, setOrigenCheckout] = useState<OrigenCheckoutPOS>("manual");
+  /** F9 en curso: bloquea Enter/F8/F9 y el scanner hasta que la venta rápida termina. */
+  const [cobroRapido, setCobroRapido] = useState(false);
+  /** Consulta remota de código en curso: mientras exista, Enter/checkout/F9 no pueden cruzarse con su resultado. */
+  const [buscandoCodigo, setBuscandoCodigo] = useState(false);
+  const [trabajosDirectos, setTrabajosDirectos] = useState<TrabajoImpresionDirectaPOS[]>([]);
+  const resolvedoresImpresionRef = useRef(new Map<string, (resultado: ResultadoImpresionDirecta) => void>());
   const [cargarCotizacionAbierto, setCargarCotizacionAbierto] = useState(false);
   const [abrirTurnoAbierto, setAbrirTurnoAbierto] = useState(false);
   const [sheetAbierto, setSheetAbierto] = useState(false);
@@ -253,6 +282,18 @@ export function VenderPos({
     !(estadoConexion === "offline" && errorCatalogo !== null);
   const hayModal =
     checkoutAbierto || cargarCotizacionAbierto || abrirTurnoAbierto || sheetAbierto || confirmacionCotizacion !== null;
+  const hayModalRef = useRef(hayModal);
+  hayModalRef.current = hayModal;
+  const cobroRapidoRef = useRef(cobroRapido);
+  cobroRapidoRef.current = cobroRapido;
+  /** Candado síncrono de F9: se activa antes del primer await y se suelta en el finally. */
+  const candadoF9Ref = useRef<boolean>(false);
+  /** Versión síncrona de `buscandoCodigo`: dos Enter en el mismo tic no pueden abrir cobro antes del render. */
+  const buscandoCodigoRef = useRef(false);
+  /** Generación de la consulta de código: una búsqueda nueva cancela cualquier respuesta anterior. */
+  const solicitudCodigoRef = useRef(0);
+  /** Controla la espera local del timeout; abortarla limpia el temporizador aunque la Server Action siga viva. */
+  const controladorConsultaCodigoRef = useRef<AbortController | null>(null);
 
   // Los contactos del servidor mandan; lo creado en este dispositivo y aún
   // sin refrescar se conserva.
@@ -597,8 +638,57 @@ export function VenderPos({
 
   const hayMasVisible = catalogoLocal ? catalogoFavorito.length > limiteVisible : hayMas;
 
+  const marcarConsultaCodigo = useCallback((activa: boolean) => {
+    buscandoCodigoRef.current = activa;
+    setBuscandoCodigo(activa);
+  }, []);
+
+  /**
+   * Invalidación síncrona segura incluso durante el desmontaje: no toca estado,
+   * solo sube la generación, apaga el candado y limpia el timeout pendiente.
+   */
+  const invalidarConsultaCodigo = useCallback(() => {
+    solicitudCodigoRef.current += 1;
+    buscandoCodigoRef.current = false;
+    controladorConsultaCodigoRef.current?.abort();
+    controladorConsultaCodigoRef.current = null;
+  }, []);
+
+  /** Toda consulta nueva invalida la anterior: jamás se aplican dos respuestas de scanner fuera de orden. */
+  const prepararConsultaCodigo = useCallback(() => {
+    invalidarConsultaCodigo();
+    marcarConsultaCodigo(false);
+    return solicitudCodigoRef.current;
+  }, [invalidarConsultaCodigo, marcarConsultaCodigo]);
+
+  const terminarConsultaCodigo = useCallback(
+    (numero: number) => {
+      if (solicitudCodigoRef.current === numero) marcarConsultaCodigo(false);
+    },
+    [marcarConsultaCodigo],
+  );
+
+  const cancelarConsultaCodigo = useCallback(() => {
+    invalidarConsultaCodigo();
+    marcarConsultaCodigo(false);
+  }, [invalidarConsultaCodigo, marcarConsultaCodigo]);
+
+  // Si el cajero sale del POS con una consulta viva, el desmontaje invalida la
+  // generación y aborta la espera local: no quedan toast, foco ni setState tardíos.
+  useEffect(() => {
+    return () => invalidarConsultaCodigo();
+  }, [invalidarConsultaCodigo]);
+
+  // Defensa en profundidad: si cualquier modal o F9 llega a abrirse mientras
+  // una consulta remota sigue viva, esa respuesta queda cancelada y no puede
+  // agregar una línea detrás del cambio de flujo.
+  useEffect(() => {
+    if ((hayModal || cobroRapido) && buscandoCodigoRef.current) cancelarConsultaCodigo();
+  }, [hayModal, cobroRapido, cancelarConsultaCodigo]);
+
   const buscarCodigo = useCallback(
     async (codigo: string) => {
+      const numero = prepararConsultaCodigo();
       const local = buscarCodigoLocal(catalogoLocalRef.current ?? catalogoRef.current, codigo);
       if (local) {
         carritoRef.current.agregarProducto(local);
@@ -614,12 +704,44 @@ export function VenderPos({
         return;
       }
 
+      const controlador = new AbortController();
+      controladorConsultaCodigoRef.current = controlador;
+      marcarConsultaCodigo(true);
       try {
-        const resultado = await buscarCodigoPOS({
-          codigo,
-          terminal_id: terminal.id,
-          ...(listaPrecioId ? { lista_precio_id: listaPrecioId } : {}),
-        });
+        const respuesta = await conTimeoutConsultaPOS(
+          buscarCodigoPOS({
+            codigo,
+            terminal_id: terminal.id,
+            ...(listaPrecioId ? { lista_precio_id: listaPrecioId } : {}),
+          }),
+          timeoutBusquedaCodigoMs,
+          controlador.signal,
+        );
+
+        if (respuesta.tipo === "cancelada") return;
+
+        if (respuesta.tipo === "timeout") {
+          if (solicitudCodigoRef.current === numero) {
+            cancelarConsultaCodigo();
+            if (!hayModalRef.current && !cobroRapidoRef.current && !candadoF9Ref.current) {
+              setAnuncio("La búsqueda del código tardó demasiado. Intenta de nuevo.");
+              toast.add({
+                type: "warning",
+                title: "La búsqueda del código tardó demasiado.",
+                description: "No se pudo confirmar el producto a tiempo; intenta de nuevo.",
+              });
+            }
+          }
+          return;
+        }
+
+        const resultado = respuesta.valor;
+        const sigueVigente =
+          solicitudCodigoRef.current === numero &&
+          !hayModalRef.current &&
+          !cobroRapidoRef.current &&
+          !candadoF9Ref.current;
+        if (!sigueVigente) return;
 
         if (!resultado.ok) {
           setAnuncio("No se pudo leer el código de barra. Inténtalo de nuevo.");
@@ -637,10 +759,23 @@ export function VenderPos({
         setBusqueda("");
         setTokenLimpiar((actual) => actual + 1);
       } catch {
-        setAnuncio("No se pudo leer el código de barra. Inténtalo de nuevo.");
+        if (solicitudCodigoRef.current === numero && !hayModalRef.current && !cobroRapidoRef.current) {
+          setAnuncio("No se pudo leer el código de barra. Inténtalo de nuevo.");
+        }
+      } finally {
+        if (controladorConsultaCodigoRef.current === controlador) controladorConsultaCodigoRef.current = null;
+        terminarConsultaCodigo(numero);
       }
     },
-    [terminal.id, listaPrecioId],
+    [
+      terminal.id,
+      listaPrecioId,
+      timeoutBusquedaCodigoMs,
+      prepararConsultaCodigo,
+      marcarConsultaCodigo,
+      cancelarConsultaCodigo,
+      terminarConsultaCodigo,
+    ],
   );
 
   function agregar(producto: ProductoPOS) {
@@ -679,6 +814,135 @@ export function VenderPos({
     ultimoAgregado.current = null;
   }, [carrito.activa.lineas.length, carrito.totales.total]);
 
+  /**
+   * Host persistente de impresión directa: la promesa resuelve cuando QZ
+   * termina de encolar el trabajo (o falla). El ticket queda montado fuera de
+   * pantalla hasta entonces, aunque el cajero cierre el checkout o empiece la
+   * venta siguiente. Nunca bloquea la venta.
+   */
+  function imprimirDirectaVenta(
+    venta: VentaPOSResultado,
+    copias: CopiasImpresionDirecta,
+  ): Promise<ResultadoImpresionDirecta> {
+    return new Promise((resolver) => {
+      const id =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random()}`;
+      resolvedoresImpresionRef.current.set(id, resolver);
+      setTrabajosDirectos((actuales) => [
+        ...actuales,
+        {
+          id,
+          titulo: `factura-${venta.factura.ncf ?? venta.factura.numero}`,
+          copias,
+          anchoMm: terminal.plantilla_ticket.ancho_mm,
+          payload: armarTicketFactura(venta, terminal.plantilla_ticket),
+        },
+      ]);
+    });
+  }
+
+  function resolverTrabajoDirecto(id: string, resultado: ResultadoImpresionDirecta) {
+    setTrabajosDirectos((actuales) => actuales.filter((trabajo) => trabajo.id !== id));
+    const resolver = resolvedoresImpresionRef.current.get(id);
+    resolvedoresImpresionRef.current.delete(id);
+    resolver?.(resultado);
+  }
+
+  function abrirCheckout(origen: OrigenCheckoutPOS) {
+    if (!puedeCobrar || cobroRapido || buscandoCodigoRef.current) return;
+    setOrigenCheckout(origen);
+    setCheckoutAbierto(true);
+  }
+
+  /** Avisa sin tragar el error: la venta ya se guardó y el cajero reimprime por el canal manual. */
+  function avisarFalloImpresionDirecta(resultado: Promise<ResultadoImpresionDirecta>) {
+    void resultado.then((res) => {
+      const motivo = motivoFallbackImpresionDirecta(res);
+      if (!motivo) return;
+      toast.add({
+        type: "warning",
+        title: "La venta se guardó, pero la impresión automática no se envió.",
+        description: `Reimprime el ticket desde el Historial. ${motivo}`,
+      });
+    });
+  }
+
+  /**
+   * F9 — flujo rápido: cobra en efectivo por el total exacto sin abrir el
+   * checkout, por exactamente la misma trayectoria de venta (`ejecutarCobroPOS`)
+   * y con las mismas condiciones de bloqueo. Cotización cargada, venta sin
+   * líneas, sin turno, sin numeración o sin caja: F9 no hace nada. Al guardarse
+   * envía 2 copias por impresión directa QZ; si el cliente paga de otra forma,
+   * el caso no es F9 y se cobra con Enter/F8 manual.
+   */
+  async function cobrarRapidoF9() {
+    // Candado síncrono: dos F9 seguidos (o auto-repetición de tecla) no pueden
+    // cruzarse antes de que React re-renderice con `cobroRapido` en true.
+    if (candadoF9Ref.current || cobroRapido || hayModal || !puedeCobrar || buscandoCodigoRef.current) return;
+    const activa = carrito.activa;
+    if (activa.cotizacion) return;
+
+    candadoF9Ref.current = true;
+    setCobroRapido(true);
+    try {
+      const totalVenta = carrito.totales.total;
+      const pagos = pagosEfectivoExactoPOS(totalVenta);
+      const resultado = await ejecutarCobroPOS({
+        terminal,
+        turno: turnoActual,
+        empresa,
+        numeraciones,
+        cuentas,
+        contactos: listaContactos,
+        consumidorFinalId,
+        activa,
+        totales: carrito.totales,
+        pagos,
+        notas: "",
+        fecha: hoyRD(),
+        enLinea: navigator.onLine,
+        estadoConexion,
+        encolar,
+        completarVenta,
+      });
+
+      if (resultado.tipo === "guardada") {
+        carrito.reiniciarTrasVenta();
+        toast.add({ type: "success", title: "Venta registrada." });
+        setAnuncio(`Venta registrada por ${formatoMonedaPOS(totalVenta)}.`);
+        if (resultado.origen === "servidor") router.refresh();
+        avisarFalloImpresionDirecta(imprimirDirectaVenta(resultado.venta, 2));
+        inputRef.current?.focus();
+        return;
+      }
+
+      if (resultado.tipo === "perdido") {
+        toast.add({
+          type: "warning",
+          title: "No sabemos si la venta se registró.",
+          description: "Revisa el Historial antes de volver a cobrar.",
+        });
+        return;
+      }
+
+      toast.add({
+        type: "error",
+        title: "No se pudo cobrar la venta.",
+        description: capitalizar(resultado.mensaje),
+      });
+    } finally {
+      candadoF9Ref.current = false;
+      setCobroRapido(false);
+    }
+  }
+
+  const abrirCheckoutRef = useRef(abrirCheckout);
+  abrirCheckoutRef.current = abrirCheckout;
+  const cobrarRapidoF9Ref = useRef(cobrarRapidoF9);
+  cobrarRapidoF9Ref.current = cobrarRapidoF9;
+
   useEffect(() => {
     function alTeclear(evento: KeyboardEvent) {
       const objetivo = evento.target as HTMLElement | null;
@@ -690,12 +954,20 @@ export function VenderPos({
           objetivo.isContentEditable);
       if (editable) return;
 
-      if (evento.key === "Enter") {
-        const codigo = bufferCodigo.current;
+      // El lector rápido no opera dentro de modales, durante F9 ni mientras
+      // otra consulta de código sigue viva: agregaría líneas fuera de orden o
+      // a mitad de una venta que ya se está registrando.
+      if (hayModalRef.current || cobroRapidoRef.current || buscandoCodigoRef.current) {
         bufferCodigo.current = "";
-        if (codigo.length >= 2) {
+        return;
+      }
+
+      if (evento.key === "Enter") {
+        const resultado = resolverEnterScannerPOS(bufferCodigo.current);
+        bufferCodigo.current = "";
+        if (resultado.tipo === "codigo") {
           evento.preventDefault();
-          void buscarCodigo(codigo);
+          void buscarCodigo(resultado.codigo);
         }
         return;
       }
@@ -724,7 +996,14 @@ export function VenderPos({
 
       if (evento.key === "F8") {
         evento.preventDefault();
-        if (puedeCobrar) setCheckoutAbierto(true);
+        // F8 abre el cobro manual de siempre: nunca autoimprime.
+        abrirCheckoutRef.current("manual");
+      }
+
+      if (evento.key === "F9") {
+        evento.preventDefault();
+        // F9 cobra en efectivo exacto sin abrir checkout y envía 2 copias QZ.
+        void cobrarRapidoF9Ref.current();
       }
 
       if (evento.key === "Escape") {
@@ -740,31 +1019,42 @@ export function VenderPos({
 
     window.addEventListener("keydown", alPresionar);
     return () => window.removeEventListener("keydown", alPresionar);
-  }, [hayModal, puedeCobrar]);
+  }, [hayModal]);
 
+  /**
+   * Enter en el buscador, decidido por la máquina pura `resolverEnterCatalogoPOS`:
+   * primero el producto resaltado, el resultado único o el código de barras;
+   * solo con el buscador vacío abre el cobro en modo flujo rápido.
+   */
   function onEnter(texto: string): boolean {
-    const resaltadoActual = resaltado >= 0 ? catalogoVisible[resaltado] : undefined;
-    if (resaltadoActual) {
-      agregar(resaltadoActual);
+    const accion = resolverEnterCatalogoPOS({
+      texto,
+      cantidadResultados: catalogoVisible.length,
+      resaltado,
+      puedeCobrar: puedeCobrar && !hayModal && !cobroRapido && !(buscandoCodigo || buscandoCodigoRef.current),
+    });
+
+    if (accion.tipo === "agregar-resaltado" || accion.tipo === "agregar-unico") {
+      const producto = catalogoVisible[accion.indice];
+      if (!producto) return false;
+      agregar(producto);
       setBusqueda("");
       setTokenLimpiar((actual) => actual + 1);
       return true;
     }
-    if (catalogoVisible.length === 1 && busqueda.trim() !== "") {
-      const unico = catalogoVisible[0];
-      if (unico) {
-        agregar(unico);
-        setBusqueda("");
-        setTokenLimpiar((actual) => actual + 1);
-        return true;
-      }
-    }
-    if (/^\d{4,}$/.test(texto)) {
+
+    if (accion.tipo === "buscar-codigo") {
       setBusqueda("");
       setTokenLimpiar((actual) => actual + 1);
-      void buscarCodigo(texto);
+      void buscarCodigo(accion.codigo);
       return true;
     }
+
+    if (accion.tipo === "abrir-checkout") {
+      abrirCheckout("enter");
+      return true;
+    }
+
     return false;
   }
 
@@ -890,6 +1180,15 @@ export function VenderPos({
               {avisoCatalogo}
             </p>
           ) : null}
+          {buscandoCodigo ? (
+            <p
+              role="status"
+              className="text-pos-primario flex items-center gap-1.5 px-4 py-1 text-xs font-medium sm:px-6"
+            >
+              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+              Buscando código…
+            </p>
+          ) : null}
           <CatalogoPos
             inputRef={inputRef}
             productos={catalogoVisible}
@@ -939,7 +1238,7 @@ export function VenderPos({
               impuestos={impuestos}
               puedeEscribir
               sinCaja={sinCaja}
-              onCobrar={() => setCheckoutAbierto(true)}
+              onCobrar={() => abrirCheckout("manual")}
               onCargarCotizacion={() => setCargarCotizacionAbierto(true)}
               onGuardarCotizacion={() => void guardarCotizacion()}
               onCancelarVenta={() => inputRef.current?.focus()}
@@ -996,7 +1295,7 @@ export function VenderPos({
                 idPanel="panel-factura-pos-movil"
                 onCobrar={() => {
                   setSheetAbierto(false);
-                  setCheckoutAbierto(true);
+                  abrirCheckout("manual");
                 }}
                 onCargarCotizacion={() => {
                   setSheetAbierto(false);
@@ -1036,7 +1335,11 @@ export function VenderPos({
         consumidorFinalId={consumidorFinalId}
         plantillaTicket={terminal.plantilla_ticket}
         onVerHistorial={verHistorial}
+        origenApertura={origenCheckout}
+        onImprimirDirecta={imprimirDirectaVenta}
       />
+
+      <HostImpresionDirectaPos trabajos={trabajosDirectos} onResultado={resolverTrabajoDirecto} />
 
       <DialogoCargarCotizacion
         abierto={cargarCotizacionAbierto}
