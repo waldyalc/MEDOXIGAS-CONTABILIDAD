@@ -1,9 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { facturaVentaAPdf, nombreArchivoFacturaPdf } from "./factura-pdf";
 import {
-  armarCartaCotizacion,
-  armarCartaFactura,
   armarTicketCierre,
   armarTicketCotizacion,
   armarTicketCotizacionVista,
@@ -76,7 +73,7 @@ describe("armarTicketFactura", () => {
     ]);
     expect(valor(ticket.resumen, "Total de líneas")).toBe("1");
     expect(valor(ticket.resumen, "Total de productos")).toBe("2");
-    expect(ticket.nota).toBeNull();
+    expect(ticket.nota).toBe("ITBIS incluido");
   });
 
   test("un cliente normal sigue imprimiendo su RNC, como antes de MSG-44", () => {
@@ -192,6 +189,32 @@ describe("armarTicketFactura", () => {
     expect(ticket.nota).toBeNull();
   });
 
+  test("imprime las notas de la venta antes del aviso de ITBIS incluido", () => {
+    const venta = ventaEjemplo();
+    const ticket = armarTicketFactura({
+      ...venta,
+      factura: { ...venta.factura, notas: "  Entregar en la tarde\nSegunda línea  " },
+    });
+
+    expect(ticket.nota).toBe("Entregar en la tarde\nSegunda línea\nITBIS incluido");
+  });
+
+  test("las notas de la venta se imprimen aunque los precios no lleven ITBIS incluido", () => {
+    const venta = ventaEjemplo();
+    const ticket = armarTicketFactura(
+      { ...venta, factura: { ...venta.factura, notas: "Entregar en la tarde" } },
+      plantilla({ precios_con_impuestos: false }),
+    );
+
+    expect(ticket.nota).toBe("Entregar en la tarde");
+  });
+
+  test("el aviso de ITBIS incluido no sale cuando todas las líneas son exentas", () => {
+    const ticket = ticketConLinea({ itbis_tasa: "0", itbis: "0.00" });
+
+    expect(ticket.nota).toBeNull();
+  });
+
   test("sin unidad imprime solo la cantidad", () => {
     const ticket = armarTicketFactura(ventaEjemplo(), plantilla({ mostrar_unidad: false }));
 
@@ -242,6 +265,18 @@ describe("armarTicketFactura", () => {
     expect(ticket.anulada).toBe(true);
     expect(ticket.encabezado.anulada).toBe(true);
     expect(valor(ticket.totales, "Total")).toBe("RD$236.00");
+  });
+
+  test("una venta POS conserva el vendedor cuando existe y la plantilla lo permite", () => {
+    const venta = { ...ventaEjemplo(), vendedor: { id: "v-1", nombre: "Ana" } };
+
+    expect(armarTicketFactura(venta).encabezado.lineas).toContain("Vendedor: Ana");
+    expect(armarTicketFactura(venta, plantilla({ mostrar_vendedor: false })).encabezado.lineas).not.toContain(
+      "Vendedor: Ana",
+    );
+    expect(armarTicketFactura(ventaEjemplo()).encabezado.lineas.some((linea) => linea.startsWith("Vendedor:"))).toBe(
+      false,
+    );
   });
 
   test("una venta a crédito muestra pagado, crédito y saldo", () => {
@@ -536,56 +571,5 @@ describe("armarTicketMovimiento", () => {
     const ticket = armarTicketMovimiento(movimientoEjemplo(), null, { incluirEfectivoEsperado: false });
 
     expect(valor(ticket.totales, "Efectivo esperado después")).toBeUndefined();
-  });
-});
-
-describe("armarCartaFactura", () => {
-  test("produce props numéricas para DocumentoPapel y completa la plantilla Carta", () => {
-    const carta = armarCartaFactura(ventaEjemplo(), {
-      mostrarLogo: true,
-      notas: "Gracias por preferirnos",
-      terminos: "Pago a 30 días",
-    });
-
-    expect(carta.tipo).toBe("factura");
-    expect(carta.empresa?.nombre).toBe("Medoxigas ALC, SRL");
-    expect(carta.factura.total).toBe(236);
-    expect(carta.factura.notas).toBe("Gracias por preferirnos");
-    expect(carta.factura.terminos).toBe("Pago a 30 días");
-    expect(carta.lineas[0]).toMatchObject({ cantidad: 2, precio: 100, total: 236 });
-    expect(carta.contacto.rnc_cedula).toBe("22222222222");
-    expect(carta.mostrarLogo).toBe(true);
-  });
-});
-
-describe("armarCartaCotizacion", () => {
-  test("produce la DocumentoVista de cotización con montos numéricos", () => {
-    const carta = armarCartaCotizacion(cotizacionEjemplo(), { mostrarLogo: false });
-
-    expect(carta.tipo).toBe("cotizacion");
-    expect(carta.mostrarLogo).toBe(false);
-    expect(carta.vista.documento.estado).toBe("abierta");
-    expect(carta.vista.documento.factura_id).toBeNull();
-    expect(carta.vista.documento.total).toBe(236);
-    expect(carta.vista.lineas[0]).toMatchObject({ cantidad: 2, precio: 100, total: 236 });
-    expect(carta.vista.facturaRelacionada).toBeNull();
-    expect(carta.vista.empresa?.rnc).toBe("131234567");
-  });
-});
-
-describe("facturaVentaAPdf", () => {
-  test("genera un PDF Carta real con datos completos de la venta", async () => {
-    const venta = ventaEjemplo();
-    const blob = await facturaVentaAPdf(venta, {
-      mostrarLogo: false,
-      notas: "Nota de prueba",
-      terminos: "Término de prueba",
-    });
-
-    expect(blob.type).toBe("application/pdf");
-    expect(blob.size).toBeGreaterThan(1_000);
-    const inicio = new Uint8Array(await blob.arrayBuffer()).slice(0, 5);
-    expect(new TextDecoder().decode(inicio)).toBe("%PDF-");
-    expect(nombreArchivoFacturaPdf(venta)).toBe("factura-B0200000015.pdf");
   });
 });

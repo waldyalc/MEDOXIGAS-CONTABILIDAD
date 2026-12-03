@@ -664,11 +664,11 @@ export function TurnosPos({
               ? `cierre-${trabajo.datos.turno.numero}`
               : `recibo-${trabajo.datos.movimiento.numero}`
           }
-          ancho={trabajo.tipo === "cierre" ? 57 : plantillaTrabajo.ancho_mm}
+          ancho={plantillaTrabajo.ancho_mm}
           onCerrar={() => setTrabajo(null)}
         >
           {trabajo.tipo === "cierre" ? (
-            <TicketCierrePos datos={prepararCierre(trabajo.datos, terminales)} />
+            <TicketCierrePos datos={prepararCierre(trabajo.datos, terminales)} anchoMm={plantillaTrabajo.ancho_mm} />
           ) : (
             <TicketPos
               payload={armarTicketMovimiento(trabajo.datos, plantillaTrabajo, {

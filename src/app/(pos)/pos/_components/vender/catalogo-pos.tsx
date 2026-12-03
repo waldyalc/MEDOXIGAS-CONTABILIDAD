@@ -32,6 +32,7 @@ export function CatalogoPos({
   cantidades,
   onBuscar,
   onEnter,
+  onAceptar,
   onMover,
   onFavoritos,
   onCategoria,
@@ -58,6 +59,7 @@ export function CatalogoPos({
   cantidades: Map<string, number>;
   onBuscar: (texto: string) => void;
   onEnter: (texto: string) => boolean;
+  onAceptar: (texto: string) => boolean;
   onMover: (delta: number) => void;
   onFavoritos: () => void;
   onCategoria: (categoriaId: string) => void;
@@ -82,6 +84,7 @@ export function CatalogoPos({
           resaltado={resaltado}
           onBuscar={onBuscar}
           onEnter={onEnter}
+          onAceptar={onAceptar}
           onMover={onMover}
           onLimpiar={onLimpiar}
           limpiarToken={limpiarToken}

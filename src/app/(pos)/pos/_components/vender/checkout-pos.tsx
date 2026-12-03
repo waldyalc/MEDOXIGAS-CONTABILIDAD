@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { useRouter } from "next/navigation";
 
@@ -53,11 +53,19 @@ import {
   sumarMontos,
 } from "@/lib/pos/calculo";
 import { esConsumidorFinalPOS } from "@/lib/pos/consumidor-final";
-import { esquemaVenta, MAXIMO_PAGOS_VENTA, mensajeValidacion } from "@/lib/pos/esquemas";
-import { armarTicketPrefactura, type EntradaTicketOffline } from "@/lib/pos/impresion";
+import { MAXIMO_PAGOS_VENTA } from "@/lib/pos/esquemas";
+import {
+  copiasImpresionCheckoutPOS,
+  ejecutarCobroPOS,
+  esObjetoBloqueadoParaEnterPOS,
+  motivoFallbackImpresionDirecta,
+  type OrigenCheckoutPOS,
+  resolverEnterCheckoutPOS,
+  vistaInicialCheckoutPOS,
+} from "@/lib/pos/flujo-rapido";
+import { armarTicketPrefactura } from "@/lib/pos/impresion";
+import type { CopiasImpresionDirecta, ResultadoImpresionDirecta } from "@/lib/pos/impresion-directa";
 import type { LineaVenta, MetodoPOS, PlantillaTicket, VentaPOSResultado } from "@/lib/pos/tipos";
-import { armarVentaLocalResultado } from "@/lib/pos/venta-local";
-import { createClient } from "@/lib/supabase/client";
 
 import { useCarritoPOS } from "../carrito-pos-provider";
 import { capitalizar, formatoMonedaPOS, hoyRD, textoAMonto } from "../formato-pos";
@@ -116,14 +124,13 @@ export function CheckoutPos({
   turno,
   empresa,
   numeraciones,
-  vendedoresIniciales,
   cuentas,
   contactos,
   consumidorFinalId,
   plantillaTicket,
-  plantillaFactura,
-  plantillaCotizacion,
   onVerHistorial,
+  origenApertura = "manual",
+  onImprimirDirecta,
 }: {
   abierto: boolean;
   onCerrar: () => void;
@@ -139,27 +146,33 @@ export function CheckoutPos({
   turno: { id: string; numero: number } | null;
   empresa: Empresa | null;
   numeraciones: Numeracion[];
-  vendedoresIniciales?: { id: string; nombre: string }[];
   cuentas: { id: string; nombre: string; es_caja_banco?: boolean; tipo_banco?: string | null }[];
   contactos: (ContactoBuscado & { direccion?: string | null; telefono?: string | null })[];
   consumidorFinalId: string | null;
   plantillaTicket: PlantillaTicket;
-  plantillaFactura: { mostrarLogo: boolean; notas: string; terminos: string };
-  plantillaCotizacion: { mostrarLogo: boolean; notas: string; terminos: string };
   onVerHistorial: (ncf: string | null) => void;
+  /**
+   * Cómo se abrió el cobro: F8/clic es manual y nunca autoimprime; «+» con el
+   * buscador vacío es el flujo rápido y una venta en efectivo exacto envía 1
+   * copia directa por QZ al guardarse.
+   */
+  origenApertura?: OrigenCheckoutPOS;
+  /** Host persistente del POS: resuelve cuando QZ termina de encolar el trabajo. */
+  onImprimirDirecta?: (venta: VentaPOSResultado, copias: CopiasImpresionDirecta) => Promise<ResultadoImpresionDirecta>;
 }) {
   const router = useRouter();
   const carrito = useCarritoPOS();
   const offline = useOfflinePOS();
   const { activa, totales } = carrito;
-  const [vista, setVista] = useState<"metodos" | "detalle">("metodos");
+  const vistaInicial = vistaInicialCheckoutPOS(origenApertura);
+  const [vista, setVista] = useState(vistaInicial);
   const [modo, setModo] = useState<ModoCobro>("efectivo");
-  const [recibido, setRecibido] = useState("");
-  const [aplicado, setAplicado] = useState("");
+  const [recibido, setRecibido] = useState(totales.total);
+  const [aplicado, setAplicado] = useState(totales.total);
+  const efectivoRecibidoRef = useRef<HTMLInputElement>(null);
   const [filas, setFilas] = useState<FilaCombinada[]>([]);
   const [bancoTransferenciaId, setBancoTransferenciaId] = useState("");
   const [notas, setNotas] = useState("");
-  const [vendedores, setVendedores] = useState<{ id: string; nombre: string }[]>(vendedoresIniciales ?? []);
   const [aviso, setAviso] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -169,6 +182,10 @@ export function CheckoutPos({
   /** Motivo por el que la venta definitivamente no se guardó; abre «Venta pendiente de guardar». */
   const [pendiente, setPendiente] = useState<string | null>(null);
   const [imprimiendoSoporte, setImprimiendoSoporte] = useState(false);
+  /** Fallo de la copia directa ligado a la venta que lo originó: nunca contamina la confirmación de otra venta. */
+  const [falloImpresionDirecta, setFalloImpresionDirecta] = useState<{ ventaId: string; motivo: string } | null>(null);
+  /** Aviso de la trayectoria Enter: un faltante en efectivo nunca se convierte en crédito por una tecla. */
+  const [avisoEfectivoInsuficiente, setAvisoEfectivoInsuficiente] = useState(false);
 
   const total = totales.total;
   const cotizacion = activa.cotizacion;
@@ -206,7 +223,7 @@ export function CheckoutPos({
 
   useEffect(() => {
     if (!abierto) return;
-    setVista("metodos");
+    setVista(vistaInicial);
     setModo("efectivo");
     setFilas([]);
     setBancoTransferenciaId(bancoPreseleccionado);
@@ -218,7 +235,9 @@ export function CheckoutPos({
     setVenta(null);
     setPendiente(null);
     setImprimiendoSoporte(false);
-  }, [abierto, bancoPreseleccionado]);
+    setFalloImpresionDirecta(null);
+    setAvisoEfectivoInsuficiente(false);
+  }, [abierto, bancoPreseleccionado, vistaInicial]);
 
   useEffect(() => {
     if (!abierto || venta) return;
@@ -227,25 +246,13 @@ export function CheckoutPos({
   }, [abierto, total, venta]);
 
   useEffect(() => {
-    if (vendedoresIniciales?.length) setVendedores(vendedoresIniciales);
-  }, [vendedoresIniciales]);
-
-  useEffect(() => {
-    if (!abierto || !navigator.onLine || offline.estado === "offline") return;
-    let activo = true;
-    const supabase = createClient();
-    supabase
-      .from("vendedores")
-      .select("id, nombre")
-      .eq("activo", true)
-      .order("nombre")
-      .then(({ data }) => {
-        if (activo && data) setVendedores(data);
-      });
-    return () => {
-      activo = false;
-    };
-  }, [abierto, offline.estado]);
+    if (!abierto || vistaInicial !== "detalle") return;
+    const temporizador = window.setTimeout(() => {
+      efectivoRecibidoRef.current?.focus();
+      efectivoRecibidoRef.current?.select();
+    }, 0);
+    return () => window.clearTimeout(temporizador);
+  }, [abierto, vistaInicial]);
 
   useEffect(() => {
     if (!enviando) {
@@ -267,6 +274,12 @@ export function CheckoutPos({
   const aplicadoEfectivo = simpleEfectivo ? menor(recibidoNum, total) : "0.00";
   const cambioEfectivo = simpleEfectivo ? centavosATexto(Math.max(0, centavos(recibidoNum) - centavos(total))) : "0.00";
   const creditoEfectivo = centavosATexto(Math.max(0, centavos(total) - centavos(aplicadoEfectivo)));
+  const efectivoInsuficienteParaEnter =
+    recibidoNum !== null && Number(recibidoNum) > 0 && compararMontos(recibidoNum, total) < 0;
+
+  useEffect(() => {
+    if (!efectivoInsuficienteParaEnter) setAvisoEfectivoInsuficiente(false);
+  }, [efectivoInsuficienteParaEnter]);
 
   const aplicadoOtro = aplicadoSimple ?? "0.00";
   const excedeOtro = compararMontos(aplicadoOtro, total) > 0;
@@ -396,22 +409,13 @@ export function CheckoutPos({
     return [{ metodo: "transferencia", monto: aplicadoOtro, cuenta_id: bancoTransferenciaId }];
   }
 
-  function lineasPayload() {
-    return activa.lineas.map((linea) => ({
-      producto_id: linea.productoId,
-      descripcion: linea.descripcion,
-      cantidad: linea.cantidad,
-      unidad_id: linea.unidadId,
-      // Sin precio manual el servidor lo resuelve con `_precio_lista` al
-      // cobrar: el catálogo paginado (o una lista que acaban de cambiar)
-      // nunca cobra un precio viejo.
-      precio: linea.precioManual ? linea.precio : undefined,
-      descuento_pct: linea.descuentoPct,
-      itbis_tasa: linea.itbisTasa,
-      impuesto_id: linea.impuestoId,
-    }));
-  }
-
+  /**
+   * Cobra por la trayectoria única de `ejecutarCobroPOS` (la misma que usa el
+   * atajo F9): contado sin cotización va local-first con NCF consecutivo local
+   * (Opción A, decisión de Waldy 24-11-2026) y crédito/cotización exigen
+   * conexión. Aquí solo quedan los estados de la UI y la copia directa del
+   * flujo rápido.
+   */
   async function cobrar() {
     if (ctaDeshabilitado) return;
     if (porCobrarVisible && esConsumidorFinal) {
@@ -420,165 +424,71 @@ export function CheckoutPos({
     }
     setAviso(false);
     setError(null);
+    setAvisoEfectivoInsuficiente(false);
     setEnviando(true);
     setPerdido(false);
     setPendiente(null);
 
     const pagos = armarPagos();
-    const recibidoLocal = sumarMontos(pagos.map((pago) => pago.monto_recibido ?? pago.monto));
-    const hoy = hoyRD();
-    const entrada = {
-      terminal_id: terminal.id,
-      contacto_defecto_id: cotizacion ? null : (consumidorFinalId ?? terminal.contacto_defecto_id),
-      contacto_id: cotizacion ? null : activa.contactoId || null,
-      lista_precio_id: cotizacion ? null : activa.listaPrecioId || null,
-      numeracion_id: activa.numeracionId || null,
-      vendedor_id: cotizacion ? null : activa.vendedorId || null,
-      ...(notas.trim() ? { notas: notas.trim() } : {}),
-      fecha: hoy,
-      ...(cotizacion ? { cotizacion_id: cotizacion.id } : { lineas: lineasPayload() }),
-      pagos,
-    };
+    const totalCobrado = total;
 
-    // Decisión de Waldy (24-11-2026):
-    // - Ventas de contado normales (Efectivo, Tarjeta, Transferencia, Combinado):
-    //   local-first puro (Opción A) — guarda primero en IndexedDB con el NCF
-    //   consecutivo local, abre «¡Venta completada!» al instante y sube en
-    //   segundo plano con `client_uuid` idempotente (nunca espera ni falla si el
-    //   internet tambalea).
-    // - Ventas a crédito y conversión de cotizaciones: requieren conexión real
-    //   para validar el límite de crédito / evitar facturar dos veces.
-    const requiereConexion = cotizacion !== null || porCobrarVisible;
-    let envioRemoto = false;
     try {
-      if (!requiereConexion) {
-        if (!turno) {
-          setError("Abre un turno antes de registrar una venta.");
-          return;
-        }
-        const cliente = contactos.find((contacto) => contacto.id === activa.contactoId);
-        if (!cliente) {
-          setError("El cliente no está disponible en la caché. Selecciona uno cargado antes de cobrar.");
-          return;
-        }
-        const numeracion = numeraciones.find((candidata) => candidata.id === activa.numeracionId);
-        if (!numeracion) {
-          setError("Selecciona una numeración válida antes de cobrar.");
-          return;
-        }
-        const validada = esquemaVenta.safeParse(entrada);
-        if (!validada.success) {
-          setError(mensajeValidacion(validada.error));
-          return;
-        }
-        const creadoEn = new Date().toISOString();
-        const lineasLocales: LineaVenta[] = activa.lineas.map((linea) => ({
-          id: linea.id,
-          producto_id: linea.productoId,
-          producto_nombre: linea.descripcion,
-          referencia: linea.referencia,
-          descripcion: linea.descripcion,
-          cantidad: linea.cantidad,
-          unidad_id: linea.unidadId,
-          unidad_nombre: linea.unidadNombre,
-          factor_base: linea.factorBase,
-          precio: linea.precio,
-          descuento_pct: linea.descuentoPct,
-          itbis_tasa: linea.itbisTasa,
-          impuesto_id: linea.impuestoId,
-          ...calcularLineaPOS({
-            cantidad: linea.cantidad,
-            precio: linea.precio,
-            descuento_pct: linea.descuentoPct,
-            itbis_tasa: linea.itbisTasa,
-          }),
-        }));
-        const vendedorActual = vendedores.find((vendedor) => vendedor.id === activa.vendedorId) ?? null;
-        const detalle: Omit<EntradaTicketOffline, "folio"> = {
-          empresa,
-          cliente,
-          plantilla: plantillaTicket,
-          fecha: creadoEn,
-          ...totales,
-          recibido: recibidoLocal,
-          cambio: centavosATexto(Math.max(0, centavos(recibidoLocal) - centavos(total))),
-          lineas: lineasLocales,
-        };
-        let ventaLocalCreada: VentaPOSResultado | null = null;
-        await offline.encolar(
-          "venta",
-          validada.data,
-          ({ uuid, folio }) => {
-            const ventaLocal = armarVentaLocalResultado({
-              id: uuid,
-              ncf: folio,
-              numeracion,
-              fecha: hoy,
-              creadoEn,
-              terminal: { ...terminal, plantilla_ticket: plantillaTicket },
-              turno,
-              empresa,
-              cliente,
-              vendedor: vendedorActual,
-              cuentas,
-              lineas: lineasLocales,
-              pagos,
-              totales,
-              notas: notas.trim() || null,
-            });
-            ventaLocalCreada = ventaLocal;
-            return {
-              pestana: activa,
-              venta: ventaLocal,
-              numeracion: { id: numeracion.id, prefijo: numeracion.prefijo },
-              ticket: detalle,
-            };
-          },
-          { numeracion, fecha: hoy },
-        );
-        if (ventaLocalCreada) {
-          setVenta(ventaLocalCreada);
-          carrito.reiniciarTrasVenta();
-          toast.add({ type: "success", title: "Venta registrada." });
-        }
+      const resultado = await ejecutarCobroPOS({
+        terminal: { ...terminal, plantilla_ticket: plantillaTicket },
+        turno,
+        empresa,
+        numeraciones,
+        cuentas,
+        contactos,
+        consumidorFinalId,
+        activa,
+        totales,
+        pagos,
+        notas,
+        fecha: hoyRD(),
+        enLinea: navigator.onLine,
+        estadoConexion: offline.estado,
+        encolar: offline.encolar,
+        completarVenta,
+      });
+
+      if (resultado.tipo === "error") {
+        setError(resultado.mensaje);
+        return;
+      }
+      if (resultado.tipo === "pendiente") {
+        setPendiente(capitalizar(resultado.mensaje));
+        return;
+      }
+      if (resultado.tipo === "perdido") {
+        // Timeout, caída de red o respuesta irreconocible tras un posible commit
+        // en servidor: resultado incierto, exigir revisar Historial.
+        setPerdido(true);
         return;
       }
 
-      if (!navigator.onLine || offline.estado === "offline") {
-        setError(
-          cotizacion
-            ? "Conéctate para convertir una cotización y evitar facturarla dos veces."
-            : "Conéctate para verificar el crédito del cliente antes de vender a crédito.",
-        );
-        return;
-      }
-
-      envioRemoto = true;
-      const resultado = await completarVenta(entrada);
-      if (!resultado.ok) {
-        // Si la respuesta falla al parsear tras un posible commit en servidor,
-        // es resultado incierto: exigir revisar Historial para evitar doble cobro.
-        if (resultado.error.toLowerCase().includes("formato esperado")) {
-          setPerdido(true);
-          return;
-        }
-        setPendiente(capitalizar(resultado.error));
-        return;
-      }
-      setVenta(resultado.data);
+      setVenta(resultado.venta);
       carrito.reiniciarTrasVenta();
       toast.add({ type: "success", title: "Venta registrada." });
-      router.refresh();
-    } catch (causa) {
-      if (!envioRemoto) {
-        setError(
-          causa instanceof Error
-            ? causa.message
-            : "No se pudo guardar la venta en este dispositivo. Revisa el almacenamiento del navegador.",
-        );
-      } else {
-        // Timeout o caída de red en envío online (crédito/cotización): resultado incierto.
-        setPerdido(true);
+      if (resultado.origen === "servidor") router.refresh();
+
+      // Flujo rápido «+»: efectivo exacto envía 1 copia directa por QZ. F8 y
+      // el clic manual nunca autoimprimen. Si QZ falla la venta ya quedó
+      // guardada: la confirmación muestra el fallback y el toast global lo
+      // conserva aunque el cajero ya haya cerrado con «Nueva venta».
+      const copias = copiasImpresionCheckoutPOS(origenApertura, resultado.pagos, totalCobrado);
+      if (copias !== null && onImprimirDirecta) {
+        const ventaId = resultado.venta.factura.id;
+        void onImprimirDirecta(resultado.venta, copias).then((resultadoImpresion) => {
+          const motivo = motivoFallbackImpresionDirecta(resultadoImpresion);
+          if (!motivo) return;
+          setFalloImpresionDirecta({ ventaId, motivo });
+          toast.add({
+            type: "warning",
+            title: "La venta se guardó, pero la impresión automática no se envió.",
+            description: `Reimprime el ticket desde el Historial. ${motivo}`,
+          });
+        });
       }
     } finally {
       setEnviando(false);
@@ -593,20 +503,49 @@ export function CheckoutPos({
     onCerrar();
   }
 
-  const camposCobro = (
-    <CamposCobro
-      vendedores={vendedores}
-      vendedorId={activa.vendedorId}
-      onVendedor={carrito.setVendedor}
-      notas={notas}
-      onNotas={setNotas}
-      vendedorDeshabilitado={cotizacion !== null}
-    />
-  );
+  /**
+   * Máquina de aceptar del flujo rápido (`resolverEnterCheckoutPOS`):
+   * métodos → elige efectivo, efectivo → cobra, confirmación → nueva venta.
+   * Vive en el contenido del diálogo, así las teclas de otros modales o del
+   * catálogo nunca la disparan; selects, textarea y «Cancelar»/la X conservan
+   * su comportamiento nativo (`esObjetoBloqueadoParaEnterPOS`).
+   */
+  function alTeclearEnter(evento: KeyboardEvent) {
+    if (evento.key !== "Enter" && evento.key !== "+") return;
+    // «Venta pendiente de guardar» no es parte de la máquina: sus botones mandan.
+    if (pendiente !== null) return;
+    if (esObjetoBloqueadoParaEnterPOS(evento.target, { permitirBotones: true, permitirInputCobro: true })) return;
+
+    const accion = resolverEnterCheckoutPOS({
+      ventaRegistrada: venta !== null,
+      enviando,
+      vista,
+      modo,
+      ctaDeshabilitado,
+      efectivoInsuficiente: efectivoInsuficienteParaEnter,
+    });
+    if (accion.tipo === "ignorar") return;
+
+    evento.preventDefault();
+    if (accion.tipo === "nueva-venta") {
+      onCerrar();
+      return;
+    }
+    if (accion.tipo === "elegir-efectivo") {
+      elegirMetodo("efectivo");
+      return;
+    }
+    if (accion.tipo === "efectivo-insuficiente") {
+      setAvisoEfectivoInsuficiente(true);
+      return;
+    }
+    void cobrar();
+  }
+
+  const camposCobro = <CamposCobro notas={notas} onNotas={setNotas} />;
 
   // Ticket de soporte de una venta que no se pudo guardar: prefactura sin NCF.
   const clienteSoporte = contactos.find((contacto) => contacto.id === activa.contactoId) ?? null;
-  const vendedorSoporte = vendedores.find((vendedor) => vendedor.id === activa.vendedorId) ?? null;
   const lineasSoporte: LineaVenta[] = activa.lineas.map((linea) => {
     const totalesLinea = calcularLineaPOS({
       cantidad: linea.cantidad,
@@ -645,7 +584,7 @@ export function CheckoutPos({
               : null,
             lineas: lineasSoporte,
             totales: { ...totales, otros_impuestos: "0", propina: "0" },
-            vendedor: vendedorSoporte,
+            vendedor: null,
             fecha: hoyRD(),
           },
           plantillaTicket,
@@ -654,17 +593,21 @@ export function CheckoutPos({
   return (
     <>
       <Dialog open={abierto} onOpenChange={cerrar}>
-        <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-[640px]">
+        <DialogContent
+          className="max-h-[92dvh] overflow-y-auto sm:max-w-[640px]"
+          initialFocus={vistaInicial === "detalle" ? efectivoRecibidoRef : true}
+          onKeyDown={alTeclearEnter}
+        >
           {venta ? (
             <>
               <DialogTitle className="sr-only">Venta registrada</DialogTitle>
               <DialogDescription className="sr-only">La venta se cobró correctamente.</DialogDescription>
               <ConfirmacionVenta
                 venta={venta}
-                empresa={empresa}
                 plantillaTicket={plantillaTicket}
-                plantillaFactura={plantillaFactura}
-                plantillaCotizacion={plantillaCotizacion}
+                falloImpresionDirecta={
+                  falloImpresionDirecta?.ventaId === venta.factura.id ? falloImpresionDirecta.motivo : null
+                }
                 onNuevaVenta={onCerrar}
                 onVerHistorial={onVerHistorial}
                 onCerrar={onCerrar}
@@ -749,6 +692,15 @@ export function CheckoutPos({
                 </Alert>
               ) : null}
 
+              {avisoEfectivoInsuficiente ? (
+                <Alert variant="destructive">
+                  <AlertDescription>
+                    El efectivo recibido no cubre el total. Enter solo cobra pagos completos; para un cobro parcial o
+                    crédito usa el botón manual «Cobrar».
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+
               {sinCaja ? (
                 <Alert variant="destructive">
                   <AlertDescription>
@@ -819,7 +771,12 @@ export function CheckoutPos({
                     />
                   </div>
                   <DialogFooter className="-mx-4 mt-2 -mb-4 flex-row justify-end gap-2 rounded-b-xl border-0 bg-transparent p-4">
-                    <Button variant="outline" className="h-10 rounded-[8px] px-5 text-sm" onClick={() => cerrar(false)}>
+                    <Button
+                      variant="outline"
+                      className="h-10 rounded-[8px] px-5 text-sm"
+                      data-pos-enter-ignore
+                      onClick={() => cerrar(false)}
+                    >
                       Cancelar
                     </Button>
                   </DialogFooter>
@@ -837,6 +794,8 @@ export function CheckoutPos({
                             </InputGroupAddon>
                             <InputGroupInput
                               id="efectivo-recibido"
+                              ref={efectivoRecibidoRef}
+                              data-pos-enter-cobrar
                               value={recibido}
                               inputMode="decimal"
                               onChange={(evento) => setRecibido(evento.target.value)}
@@ -1119,6 +1078,7 @@ export function CheckoutPos({
                     <Button
                       variant="outline"
                       className="h-10 rounded-[8px] px-5 text-sm"
+                      data-pos-enter-ignore
                       disabled={enviando}
                       onClick={() => cerrar(false)}
                     >
@@ -1191,60 +1151,18 @@ function cuentaDeFila(
   return cuentaTarjetaId;
 }
 
-function CamposCobro({
-  vendedores,
-  vendedorId,
-  onVendedor,
-  notas,
-  onNotas,
-  vendedorDeshabilitado,
-}: {
-  vendedores: { id: string; nombre: string }[];
-  vendedorId: string;
-  onVendedor: (vendedorId: string) => void;
-  notas: string;
-  onNotas: (notas: string) => void;
-  vendedorDeshabilitado: boolean;
-}) {
+function CamposCobro({ notas, onNotas }: { notas: string; onNotas: (notas: string) => void }) {
   return (
-    <div className="flex flex-col gap-3">
-      {vendedores.length > 0 ? (
-        <div className="flex flex-col gap-1">
-          <Label htmlFor="cobro-vendedor">Vendedor</Label>
-          <Select
-            items={[
-              { value: NINGUNO, label: "Seleccionar" },
-              ...vendedores.map((vendedor) => ({ value: vendedor.id, label: vendedor.nombre })),
-            ]}
-            value={vendedorId === "" ? NINGUNO : vendedorId}
-            onValueChange={(valor) => onVendedor(valor === NINGUNO ? "" : (valor ?? ""))}
-            disabled={vendedorDeshabilitado}
-          >
-            <SelectTrigger id="cobro-vendedor" className="h-12 w-full rounded-[5px]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent alignItemWithTrigger={false}>
-              <SelectItem value={NINGUNO}>Seleccionar</SelectItem>
-              {vendedores.map((vendedor) => (
-                <SelectItem key={vendedor.id} value={vendedor.id}>
-                  {vendedor.nombre}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      ) : null}
-      <div className="flex flex-col gap-1">
-        <Label htmlFor="cobro-observaciones">Observaciones</Label>
-        <Textarea
-          id="cobro-observaciones"
-          value={notas}
-          maxLength={500}
-          placeholder="Ingresa tu observación"
-          className="min-h-[100px] rounded-[5px]"
-          onChange={(evento) => onNotas(evento.target.value)}
-        />
-      </div>
+    <div className="flex flex-col gap-1">
+      <Label htmlFor="cobro-observaciones">Observaciones</Label>
+      <Textarea
+        id="cobro-observaciones"
+        value={notas}
+        maxLength={500}
+        placeholder="Ingresa tu observación"
+        className="min-h-[100px] rounded-[5px]"
+        onChange={(evento) => onNotas(evento.target.value)}
+      />
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { cache } from "react";
 import { z } from "zod";
 
 import { listarAdjuntos } from "@/lib/adjuntos/consultas";
+import { estaEmisionEcfHabilitada } from "@/lib/ecf/estado-modulo";
 import { getImpuestosActivos } from "@/lib/impuestos/consultas";
 import { limpiarBusqueda, numeroDocumento } from "@/lib/listas/busqueda";
 import { contactosQueCoinciden } from "@/lib/listas/coincidencias";
@@ -220,6 +221,8 @@ function paginarFilasFacturas(
 }
 
 export async function getResumenEmisionFacturas(): Promise<ResumenEmisionFacturas> {
+  if (!estaEmisionEcfHabilitada()) return { sinEmision: 0, enProceso: 0 };
+
   const supabase = await createClient();
   const [electronicas, activos, procesos] = await Promise.all([
     supabase.from("facturas").select("id", { count: "exact", head: true }).ilike("ncf", "E%"),
@@ -251,6 +254,8 @@ export async function getResumenEmisionFacturas(): Promise<ResumenEmisionFactura
 export async function getFacturasLista(
   opciones: OpcionesFacturasLista = OPCIONES_LISTA_DEFECTO,
 ): Promise<ResultadoPagina<FacturaFila>> {
+  if (!estaEmisionEcfHabilitada() && opciones.emision) return paginarFilasFacturas([], new Map(), opciones);
+
   const supabase = await createClient();
   const q = limpiarBusqueda(opciones.q);
   const numero = numeroDocumento(q);
@@ -436,7 +441,7 @@ export async function getFacturaVista(id: string): Promise<FacturaVista | null> 
   const factura = await supabase
     .from("facturas")
     .select(
-      "id, numero, ncf, tipo_comprobante, contacto_id, vendedor_id, centro_costo_id, fecha, vencimiento, subtotal, descuento, itbis, otros_impuestos, propina, total, pagado, credito, retenido, estado, notas, terminos, pie, asiento_id",
+      "id, numero, ncf, tipo_comprobante, contacto_id, vendedor_id, centro_costo_id, fecha, vencimiento, subtotal, descuento, itbis, otros_impuestos, propina, total, pagado, credito, retenido, estado, notas, terminos, pie, asiento_id, creado_en, origen, turno_id, almacen_id, monto_recibido, cambio",
     )
     .eq("id", id)
     .maybeSingle()
@@ -463,14 +468,14 @@ export async function getFacturaVista(id: string): Promise<FacturaVista | null> 
     supabase
       .from("factura_lineas")
       .select(
-        "id, producto_id, descripcion, cantidad, precio, descuento_pct, itbis_tasa, impuesto_id, subtotal, itbis, total",
+        "id, producto_id, descripcion, cantidad, precio, descuento_pct, itbis_tasa, impuesto_id, unidad_id, unidad_nombre, factor_base, subtotal, itbis, total",
       )
       .eq("factura_id", id)
       .order("id")
       .returns<FacturaLinea[]>(),
     supabase
       .from("contactos")
-      .select("id, nombre, rnc_cedula, direccion, telefono")
+      .select("id, nombre, rnc_cedula, direccion, telefono, tipo_identificacion")
       .eq("id", factura.data.contacto_id)
       .maybeSingle()
       .returns<ContactoResumen | null>(),

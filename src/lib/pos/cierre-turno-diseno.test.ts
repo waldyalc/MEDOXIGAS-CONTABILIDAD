@@ -63,7 +63,7 @@ describe("presentación del cierre POS", () => {
     expect(formulario).toContain("Dinero en efectivo del cierre");
   });
 
-  it("mantiene el cierre independiente de la plantilla de ventas, en una hoja de 57 × 250 mm", () => {
+  it("mantiene el cierre independiente de la plantilla de ventas, con papel térmico de 80/57 × 250 mm", () => {
     const ticket = leer("components/pos/ticket-cierre-pos.tsx");
     for (const texto of [
       "Cierre No",
@@ -81,7 +81,14 @@ describe("presentación del cierre POS", () => {
     ]) {
       expect(ticket).toContain(texto);
     }
-    expect(ticket).toMatch(/@page\s*\{\s*size:\s*57mm 250mm;\s*margin:\s*0;/);
+    expect(ticket).toMatch(/@page\s+cierre-pos-80\s*\{\s*size:\s*80mm 250mm;\s*margin:\s*0;/);
+    expect(ticket).toMatch(/@page\s+cierre-pos-57\s*\{\s*size:\s*57mm 250mm;\s*margin:\s*0;/);
+    expect(ticket).toContain("color: #6c757d");
+    expect(ticket).toContain("border-bottom: .75pt solid #474747");
+    expect(ticket).toContain("font-variant-numeric: tabular-nums");
     expect(ticket).not.toMatch(/Generado en Alegra POS|OXYMAT/);
+    const turnos = leer("app/(pos)/pos/_components/turnos/turnos-pos.tsx");
+    expect(turnos).toContain("ancho={plantillaTrabajo.ancho_mm}");
+    expect(turnos).toContain("anchoMm={plantillaTrabajo.ancho_mm}");
   });
 });

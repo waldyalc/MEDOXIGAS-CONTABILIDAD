@@ -35,6 +35,7 @@ Estas reglas aplican por igual sin importar qué IA esté corriendo (Gemini 4 Ne
 
 ### 1. Sesión principal (Orquestador / Tech Lead)
 Si hablas **directamente con Waldy** en el hilo principal:
+- **Aislamiento obligatorio anti-colisiones (regla dura de Waldy, 03-12-2026):** el proyecto en T3 Code usa `defaultThreadEnvMode: "worktree"`. **Ningún hilo que vaya a editar código directo (sin delegar)** puede trabajar en el checkout raíz `/root/OXYMAT-FERRETERIA-ERP` (`develop`): si arrancas en la raíz (`worktreePath: null`) y vas a modificar archivos directamente, muévete primero a tu propio worktree/rama con `t3_worktree_handoff` antes de editar. El checkout raíz `/root/OXYMAT-FERRETERIA-ERP` queda reservado exclusivamente para integrar ramas ya verificadas en `develop`, construir el preview (`medoxigas-preview`) y correr auditorías de solo lectura.
 - Lee **`docs/ORQUESTADOR.md`** (tu playbook obligatorio: **Olas de máx. 3–4 agentes + Cola automática + Gate de Verifier**).
 - Casting por defecto (Waldy, 27-11-2026):
   - **Workers (implementación en worktree):** `SWE-2.1 Max` (`acpRegistry_devin` / `swe-2-1-medium`, `{ "thought_level": "max" }`).
@@ -79,6 +80,7 @@ Si llegaste por un brief de `delegate_task`:
   - `biome` — convertir cada corrección de Waldy en un candado automático.
   - `pedir-ayuda` — parar y preguntar tras 2 intentos fallidos en vez de inventar atajos.
 - **Skills propias del proyecto** (`.agents/skills/`, enlazadas en `.opencode/skills` y `.claude/skills`):
+  - `clonar-diseno-pdf` — replicar PDFs de referencia con HTML/CSS + Playwright y verificación visual (`pdf-to-img`).
   - `diseno-ui` — shadcn (`InputGroup`, `Select`, `DatePicker`), color global Medoxigas y copia exacta de Alegra.
   - `motor-contable` — doble partida, cuentas por defecto e invariantes.
   - `supabase-migraciones` — migraciones aditivas, timestamp UTC real, RLS y pgTAP.

@@ -11,7 +11,7 @@ export async function entrar(page: Page, mensajeSinPerfil: string): Promise<void
   await page.goto("/login");
   await page.getByLabel("Correo").fill(email ?? "");
   await page.getByLabel("Contraseña").fill(password ?? "");
-  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  await page.getByRole("button", { name: "Iniciar sesión", exact: true }).click();
   await page.waitForURL(/\/(dashboard|unauthorized)/, { timeout: LENTO });
   if (page.url().includes("/unauthorized")) {
     throw new Error(mensajeSinPerfil);

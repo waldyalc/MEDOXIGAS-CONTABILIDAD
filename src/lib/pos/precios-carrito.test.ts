@@ -4,8 +4,6 @@ import { type LineaPreciosPOS, preciosDeListaALineas } from "./precios-carrito";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const CHECKOUT = join(process.cwd(), "src", "app", "(pos)", "pos", "_components", "vender", "checkout-pos.tsx");
-
 function linea(parcial: Partial<LineaPreciosPOS>): LineaPreciosPOS {
   return {
     productoId: "p-1",
@@ -59,12 +57,12 @@ describe("preciosDeListaALineas (cambio de lista de precios)", () => {
 
 describe("precio de la línea al cobrar", () => {
   it("solo se envía cuando es manual: el resto lo resuelve la RPC con la lista vigente", () => {
-    const checkout = readFileSync(CHECKOUT, "utf8");
+    const flujo = readFileSync(join(process.cwd(), "src", "lib", "pos", "flujo-rapido.ts"), "utf8");
     // `pos_completar_venta` resuelve precio ausente con `_precio_lista`: así un
     // producto fuera de la página cargada (o una lista recién cambiada) no
     // cobra el precio viejo que mostraba el catálogo.
     expect(
-      checkout,
+      flujo,
       "En `lineasPayload` el precio solo viaja si `precioManual` es true; si no, queda `undefined` y `_precio_lista` lo resuelve en el servidor.",
     ).toContain("precio: linea.precioManual ? linea.precio : undefined");
   });

@@ -28,8 +28,8 @@ const TIPOGRAFIA_TICKET = {
  */
 const CSS_IMPRESION = `
 @media print {
-  @page pos-ticket-80 { size: 80mm 250mm; margin: 0; }
-  @page pos-ticket-57 { size: 57mm 250mm; margin: 0; }
+  @page pos-ticket-80 { size: 80mm 250mm; margin: 5.6mm 5mm; }
+  @page pos-ticket-57 { size: 57mm 250mm; margin: 5.6mm 5mm; }
 
   [data-print-root][data-print-pos="ticket-80"],
   .ticket-pos-80 { page: pos-ticket-80; }
@@ -38,15 +38,15 @@ const CSS_IMPRESION = `
   .ticket-pos-57 { page: pos-ticket-57; }
 
   [data-print-root] .ticket-pos {
-    width: 80mm;
+    width: auto !important;
     margin: 0;
-    padding: 5.6mm 5mm;
+    padding: 0 !important;
     background: #fff !important;
     color: #000 !important;
     box-shadow: none !important;
   }
 
-  [data-print-root] .ticket-pos-57 { width: 57mm; }
+  [data-print-root] .ticket-pos-57 { width: auto !important; }
 
   [data-print-root] .ticket-pos,
   [data-print-root] .ticket-pos * {
@@ -68,7 +68,7 @@ const CSS_IMPRESION = `
 `;
 
 function Separador() {
-  return <hr className="my-2 border-0 border-t border-black" />;
+  return <hr className="mt-2 mb-[5px] border-0 border-t border-[#474747]" />;
 }
 
 function Logo({ url, nombre, estrecho }: { url: string | null; nombre: string; estrecho: boolean }) {
@@ -78,10 +78,7 @@ function Logo({ url, nombre, estrecho }: { url: string | null; nombre: string; e
     <img
       src={url}
       alt={nombre}
-      className={cn(
-        "mx-auto mb-1 object-contain grayscale",
-        estrecho ? "h-[11mm] max-w-full" : "h-[20.9mm] w-[69.8mm]",
-      )}
+      className={cn("mx-auto mb-4 object-contain", estrecho ? "h-[11mm] max-w-full" : "h-[20.9mm] w-[69.8mm]")}
       onError={(evento) => {
         evento.currentTarget.style.display = "none";
       }}
@@ -132,7 +129,7 @@ function LineaItem({
   detallado: boolean;
 }) {
   return (
-    <div className="linea flex flex-col py-0.5">
+    <div className="linea flex flex-col pb-0.5">
       <div className="flex items-baseline gap-1.5">
         <span
           className={cn("min-w-0 break-words text-[7.29pt]", minimalista && "font-bold tracking-[0.08em] uppercase")}
@@ -190,7 +187,7 @@ function SeccionItems({
   if (lineas.length === 0) return null;
 
   return (
-    <section className="mt-2 flex flex-col">
+    <section className="mt-[13px] flex flex-col">
       <div className="flex items-baseline justify-between gap-2 text-[8.1pt] font-bold">
         <span>Item</span>
         <span>Total</span>
@@ -237,15 +234,19 @@ function SeccionTotales({ totales }: { totales: FilaTicketPOS[] }) {
   if (totales.length === 0) return null;
 
   return (
-    <section className="bloque-totales mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3">
+    <section className="bloque-totales mt-2 flex flex-col">
       {totales.map((fila) => {
         const fuerte = fila.etiqueta === "Total" || fila.etiqueta === "Total del recibo";
         return (
-          <div key={fila.etiqueta} className="contents">
+          <div key={fila.etiqueta} className="flex items-baseline justify-end gap-[7px]">
             <span className={cn("min-w-0 break-words text-right font-bold", fuerte && "text-[13.5pt]")}>
               {fila.etiqueta ? `${fila.etiqueta}:` : ""}
             </span>
-            <span className={cn("text-right tabular-nums", fuerte && "text-[13.5pt] font-bold")}>{fila.valor}</span>
+            <span
+              className={cn("shrink-0 whitespace-nowrap text-right tabular-nums", fuerte && "text-[13.5pt] font-bold")}
+            >
+              {fila.valor}
+            </span>
           </div>
         );
       })}
@@ -257,11 +258,11 @@ function SeccionTotales({ totales }: { totales: FilaTicketPOS[] }) {
  * «Total recibido», «Cambio» y los conteos del pie, a la izquierda con la
  * etiqueta en negrita: debajo del Total, sin bloque «Pagos» aparte (Alegra).
  */
-function LineasIzquierda({ filas }: { filas: FilaTicketPOS[] }) {
+function LineasIzquierda({ filas, className }: { filas: FilaTicketPOS[]; className?: string }) {
   if (filas.length === 0) return null;
 
   return (
-    <section className="mt-1.5 flex flex-col">
+    <section className={cn("flex flex-col", className)}>
       {filas.map((fila) => (
         <LineaDato key={`${fila.etiqueta}-${fila.valor}`} texto={`${fila.etiqueta}: ${fila.valor}`} />
       ))}
@@ -360,18 +361,28 @@ export function TicketPos({
 
       <SeccionTotales totales={payload.totales} />
 
-      <LineasIzquierda filas={payload.pagos} />
+      <LineasIzquierda filas={payload.pagos} className="mt-[14px]" />
 
-      <LineasIzquierda filas={payload.resumen} />
+      <LineasIzquierda filas={payload.resumen} className={payload.pagos.length === 0 ? "mt-[14px]" : undefined} />
 
       <BloqueEcfTicket ecf={payload.ecf} estrecho={estrecho} />
 
       {payload.nota ? (
-        <p className={cn("mt-1 text-[9pt]", minimalista ? "text-left" : "text-center")}>{payload.nota}</p>
+        <p className={cn("mt-1 whitespace-pre-line text-[9pt]", minimalista ? "text-left" : "text-center")}>
+          {payload.nota}
+        </p>
       ) : null}
 
       {payload.pie ? (
-        <p className={cn("mt-4 whitespace-pre-line", minimalista ? "text-left" : "text-center")}>{payload.pie}</p>
+        <p
+          className={cn(
+            payload.nota ? "mt-4" : "mt-7",
+            "whitespace-pre-line",
+            minimalista ? "text-left" : "text-center",
+          )}
+        >
+          {payload.pie}
+        </p>
       ) : null}
 
       {estrecho ? <div className="mt-1 text-center text-[6.55pt]">***</div> : null}

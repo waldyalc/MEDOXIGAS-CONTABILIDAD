@@ -56,7 +56,6 @@ export function HistorialPos({
   hasta,
   empresa,
   plantillaTicket,
-  plantillaFactura,
   puedeEscribir,
   hayFiltros,
   error,
@@ -69,7 +68,6 @@ export function HistorialPos({
   hasta: string;
   empresa: Empresa | null;
   plantillaTicket: PlantillaTicket;
-  plantillaFactura: { mostrarLogo: boolean; notas: string; terminos: string };
   puedeEscribir: boolean;
   hayFiltros: boolean;
   error?: string | null;
@@ -392,9 +390,7 @@ export function HistorialPos({
                         setDetalleId(null);
                         setDetalleMovil(false);
                       }}
-                      empresa={empresa}
                       plantillaTicket={plantillaTicket}
-                      plantillaFactura={plantillaFactura}
                       puedeEscribir={puedeEscribir}
                     />
                   )}

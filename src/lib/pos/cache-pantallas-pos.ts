@@ -48,7 +48,6 @@ export interface SnapshotHistorialPos {
   hasta: string;
   empresa: Empresa | null;
   plantillaTicket: PlantillaTicket;
-  plantillaFactura: { mostrarLogo: boolean; notas: string; terminos: string };
   puedeEscribir: boolean;
   hayFiltros: boolean;
   error?: string | null;

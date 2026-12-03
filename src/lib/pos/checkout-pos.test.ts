@@ -14,6 +14,7 @@ const CONFIRMACION_OFFLINE = join(
   "vender",
   "confirmacion-offline.tsx",
 );
+const FLUJO_RAPIDO = join(process.cwd(), "src", "lib", "pos", "flujo-rapido.ts");
 
 /**
  * Candado del Punto 8 del PLAN POS 2: la X y «Cancelar» del modal Pagar
@@ -167,6 +168,7 @@ describe("orden de los métodos principales en Pagar factura", () => {
  */
 describe("POS local-first y modal único ¡Venta completada!", () => {
   const checkout = readFileSync(CHECKOUT, "utf8");
+  const flujo = readFileSync(FLUJO_RAPIDO, "utf8");
 
   test("no existe ni se revive el preview viejo ConfirmacionOffline", () => {
     expect(
@@ -175,11 +177,24 @@ describe("POS local-first y modal único ¡Venta completada!", () => {
     ).toBe(false);
     expect(checkout).not.toContain("ConfirmacionOffline");
     expect(checkout).not.toContain("armarTicketOffline");
+    expect(flujo).not.toContain("ConfirmacionOffline");
+    expect(flujo).not.toContain("armarTicketOffline");
+  });
+
+  test("la trayectoria de cobro vive en flujo-rapido y el checkout la usa sin duplicarla", () => {
+    expect(checkout, "El checkout cobra por la trayectoria única compartida con F9").toContain("ejecutarCobroPOS({");
+    expect(flujo, "La validación/payload/trayectoria local-first vive en el helper puro").toContain(
+      "const requiereConexion = cotizacion !== null || porCobrarVisible",
+    );
+    expect(flujo).toContain("armarVentaLocalResultado");
+    expect(flujo, "El encolado local-first reserva la numeración y fecha de la venta").toContain(
+      "{ numeracion, fecha: input.fecha }",
+    );
   });
 
   test("las ventas de contado van primero al dispositivo con NCF local y crédito/cotización piden conexión", () => {
-    expect(checkout).toContain("const requiereConexion = cotizacion !== null || porCobrarVisible");
-    expect(checkout).toContain("armarVentaLocalResultado");
-    expect(checkout).toContain("{ numeracion, fecha: hoy }");
+    expect(flujo).toContain("const requiereConexion = cotizacion !== null || porCobrarVisible");
+    expect(flujo).toContain("armarVentaLocalResultado");
+    expect(flujo).toContain("esquemaVenta.safeParse(entrada)");
   });
 });

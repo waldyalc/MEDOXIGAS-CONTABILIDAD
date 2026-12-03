@@ -179,8 +179,9 @@ describe("candados de la venta nueva con Consumidor final", () => {
     expect(checkout, "El aviso de crédito sigue saliendo antes de completarVenta").toContain(
       "if (porCobrarVisible && esConsumidorFinal)",
     );
-    expect(checkout, "El contexto de la venta debe llevar el Consumidor final para validar el crédito").toContain(
-      "contacto_defecto_id: cotizacion ? null : (consumidorFinalId ?? terminal.contacto_defecto_id)",
+    const flujo = leer("src", "lib", "pos", "flujo-rapido.ts");
+    expect(flujo, "El contexto de la venta debe llevar el Consumidor final para validar el crédito").toContain(
+      "contacto_defecto_id: cotizacion ? null : (input.consumidorFinalId ?? input.terminal.contacto_defecto_id)",
     );
   });
 });

@@ -241,16 +241,20 @@ describe("diseño POS estilo Alegra", () => {
     ).not.toContain("esConsumidorFinal");
 
     const intercepto = checkout.indexOf("setAviso(true)");
-    const escritura = checkout.indexOf("await completarVenta(entrada)");
+    // La trayectoria de escritura vive en `ejecutarCobroPOS` (flujo-rapido.ts):
+    // el toast sigue interceptando antes de cualquier escritura.
+    const escritura = checkout.indexOf("await ejecutarCobroPOS({");
     expect(intercepto, "cobrar() debe mostrar el toast cuando falta el cliente").toBeGreaterThan(-1);
+    expect(escritura, "cobrar() debe llamar a la trayectoria única ejecutarCobroPOS").toBeGreaterThan(-1);
     expect(
       intercepto,
-      "El toast debe mostrarse ANTES de llamar a completarVenta: no se escribe nada si falta el cliente",
+      "El toast debe mostrarse ANTES de la trayectoria de venta: no se escribe nada si falta el cliente",
     ).toBeLessThan(escritura);
   });
 
-  it("el modal Pagar factura conserva Vendedor y no revive el bloque de crédito viejo", () => {
+  it("el modal Pagar factura ya no muestra Vendedor y no revive el bloque de crédito viejo", () => {
     const checkout = readFileSync(join(POS, "_components", "vender", "checkout-pos.tsx"), "utf8");
+    const panel = readFileSync(join(POS, "_components", "vender", "panel-factura.tsx"), "utf8");
 
     for (const texto of ["Queda a crédito", "Aplicado a la venta", "Cliente para el crédito"]) {
       expect(
@@ -263,11 +267,21 @@ describe("diseño POS estilo Alegra", () => {
       "El aviso rojo inline de Consumidor Final se reemplazó por el toast «Algunos campos necesitan tu atención»",
     ).not.toContain("No se puede vender a crédito al Consumidor Final");
 
-    expect(checkout, "El selector Vendedor debe seguir dentro de CamposCobro").toContain('id="cobro-vendedor"');
-    expect(checkout.indexOf('id="cobro-vendedor"'), "Vendedor va arriba de Observaciones, como Alegra").toBeLessThan(
-      checkout.indexOf("Observaciones"),
-    );
-    expect(checkout, "El placeholder del Vendedor es «Seleccionar»").toContain("Seleccionar");
+    for (const [nombre, codigo] of [
+      ["checkout", checkout],
+      ["panel", panel],
+    ] as const) {
+      expect(codigo, `${nombre} no debe conservar el selector de vendedor del cobro`).not.toContain(
+        'id="cobro-vendedor"',
+      );
+      expect(codigo, `${nombre} no debe conservar el selector de vendedor del panel`).not.toContain(
+        'id="vendedor-pos"',
+      );
+      expect(codigo, `${nombre} no debe conservar el label visible Vendedor`).not.toMatch(
+        /<Label[^>]*>\s*Vendedor\s*<\/Label>/,
+      );
+    }
+    expect(checkout, "Observaciones se mantiene en el cobro").toContain('id="cobro-observaciones"');
   });
 
   it("las pestañas de venta muestran ⋮ en las extra, renombran y nunca eliminan la principal", () => {

@@ -18,7 +18,6 @@ import {
   type ResultadoPagina,
   resumirPagina,
 } from "@/lib/listas/parametros";
-import { getPlantillaImpresion } from "@/lib/plantillas-impresion/consultas";
 import type {
   MapaSnapshotsPos,
   SnapshotDevolucionesPos,
@@ -113,11 +112,7 @@ async function construirHistorialPos(datos: DatosContexto): Promise<SnapshotHist
   const pagina = leerPagina(params);
   const tamano = leerTamano(params);
 
-  const [terminales, empresa, plantillaFactura] = await Promise.all([
-    getTerminalesSeguro(),
-    intentar(() => getEmpresa(), null),
-    intentar(() => getPlantillaImpresion("factura"), { mostrarLogo: true, notas: "", terminos: "" }),
-  ]);
+  const [terminales, empresa] = await Promise.all([getTerminalesSeguro(), intentar(() => getEmpresa(), null)]);
 
   let historial: ResultadoPagina<HistorialPOSFila> = {
     filas: [],
@@ -148,7 +143,6 @@ async function construirHistorialPos(datos: DatosContexto): Promise<SnapshotHist
     hasta,
     empresa,
     plantillaTicket: terminal.plantilla_ticket,
-    plantillaFactura,
     puedeEscribir: datos.puedeEscribir,
     hayFiltros: Boolean(q || estadoTexto || terminalParam || desdeParam || hastaParam || limpio),
     error,

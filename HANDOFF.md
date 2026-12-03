@@ -5,42 +5,33 @@
 > Bitácora maestra DGII (Obsidian): [docs/bitacora-ecf-dgii.md](docs/bitacora-ecf-dgii.md) (copia fuera del repo en `/root/referencias/ecf-oxymat/BITACORA-ECF-DGII-OBSIDIAN.md`).
 > Guía operativa Pasos 7–15: [docs/investigaciones/dgii-pasos-7-15.md](docs/investigaciones/dgii-pasos-7-15.md).
 
-## Estado del repo y entornos (02-12-2026)
+## Estado del repo y entornos (03-12-2026)
 
-- **Repositorio activo:** `waldyalc/OXYMAT-FERRETERIA-ERP` (respaldo privado en `waldyalc/MEDOXIGAS-CONTABILIDAD-BACKUP` hasta `3dd86d2`).
-- **Producción (`main` / Vercel):** `https://ferreteria.medoxigas.com` (y `https://medoxigas-contabilidad.vercel.app`) con Supabase **`MEDOXIGAS-CONTABILIDAD`** (`ljfdhrnvlsfaweuvnqxz`, `ca-central-1`). Aún en `3dd86d2` — **nada sube a `main` sin auditoría pre-`main` (`Gemini 4 Neon High`) + OK explícito de Waldy**. Migraciones de producción al día hasta `20261202142419_pos_apertura_traslado_turno.sql` y `src/lib/supabase/types.ts` sincronizado.
-- **Pruebas / preview único del VPS (`develop`):** `https://medoxigas-agentes.tail25e53a.ts.net` (`medoxigas-preview.service`, puerto `3010`, `/root/OXYMAT-FERRETERIA-ERP`) con Supabase **`OXYMAT-PRUEBAS`** (`xjwxnuwrjwymufvijbeg`, `us-east-1`, organización `Nexo Contable` autorizada por Waldy). Todo desarrollo, POS, capturas y migraciones de `develop` van solo contra este proyecto.
+- **Repositorio activo:** `waldyalc/OXYMAT-FERRETERIA-ERP` (respaldo privado en `waldyalc/MEDOXIGAS-CONTABILIDAD-BACKUP` hasta `3dd86d2`). Ramas limpias en local y GitHub (`main` y `develop`; 0 worktrees sobrantes).
+- **Aislamiento anti-colisiones (03-12-2026):** T3 Code configurado con `defaultThreadEnvMode: "worktree"` y candado en `AGENTS.md` (prohibido editar código directo en la raíz `/root/OXYMAT-FERRETERIA-ERP`).
+- **Producción (`main` / Vercel):** `https://ferreteria.medoxigas.com` (y `https://medoxigas-contabilidad.vercel.app`) con Supabase **`MEDOXIGAS-CONTABILIDAD`** (`ljfdhrnvlsfaweuvnqxz`, `ca-central-1`). **90/90 migraciones aplicadas** (hasta `20261203015825_secuencias_propiedad_columnas.sql`). **Nada sube a `main` sin auditoría pre-`main` (`Gemini 4 Neon High`) + OK explícito de Waldy.**
+- **Pruebas / preview único del VPS (`develop`):** `https://medoxigas-agentes.tail25e53a.ts.net` (`medoxigas-preview.service`, puerto `3010`, `/root/OXYMAT-FERRETERIA-ERP`) con Supabase **`OXYMAT-PRUEBAS`** (`xjwxnuwrjwymufvijbeg`, `us-east-1`, organización `Nexo Contable` autorizada por Waldy). **90/90 migraciones aplicadas** y `supabase/.temp/project-ref` enlazado a `xjwxnuwrjwymufvijbeg`.
 - **Re-clonado Producción → Pruebas:** `node scripts/clonar-prod-a-pruebas.mjs --confirm` (lee producción en modo solo lectura y escribe solo en `xjwxnuwrjwymufvijbeg`). Credenciales CLI separadas: `/root/.supabase-pruebas.env` para pruebas y `/root/.supabase.env` para producción (`chmod 600`; **nunca** pedir token por chat, commitearlas ni usar `/root/NEXO-CONTABLE/.env.local` ni el proyecto `qadkuyyysjwtbxbzgimn`). CLI Supabase **v3.5.0**.
-- **Variables receptoras OXYMAT en Vercel Production:** configuradas como secretos de plataforma tras `ERR-015`. Nunca imprimir ni copiar valores.
+- **Variables en Vercel Production:** receptoras OXYMAT ya configuradas (`ERR-015`). **Pendiente manual cuando se reactive QZ en cajas:** registrar `QZ_PRIVATE_KEY_B64` en Vercel Production (runbook `docs/despliegue-qz-cajas.md` §4); sin ella producción funciona normal en modo anónimo QZ.
 
-## Bloque activo cerrado en `develop` (02-12-2026 — Optimización de rendimiento)
+## Release integrado a `main` (03-12-2026 — POS, Tickets 80 mm, Firma QZ, Login y Guardias e-CF)
 
-- **HEAD `develop`:** `575a5b9` (29 commits adelante de `origin/develop`; sin push). Olas 1 y 2 del plan `docs/planes/2026-12-02-optimizacion-rendimiento-erp.md` integradas con Verifier `[accepted]`.
-- **Ola 1:** saldos precalculados (`cuenta_saldos`/mensuales, triggers y backfill), RPCs Bancos y paginación real de servidor en ficha de banco.
-- **Ola 2:** widgets de Inicio por RPC, Torre de Inventario agregada en SQL y POS con SSR ligero (1–2 contactos) + sincronización de clientes en segundo plano preservando IndexedDB/offline.
-- **Validación integrada:** `typecheck` rc=0, `check` rc=0 (171 warnings preexistentes), `test` 2353 passed/3 skipped, `build` rc=0. pgTAP nuevas verdes: `saldos_precalculados` 58/58, `perf_inicio_widgets` 24/24, `perf_inventario_torre` 16/16. La suite pgTAP completa sigue fallando solo por baseline preexistente `kardex_recosteo_test.sql` tests 41/56/60, reproducido en base.
-- **Preview:** reiniciado y HTTP 200. Capturas finales claro/oscuro/móvil sin errores en `/root/referencias/capturas-terminadas/2026-12-02-perf-ola2-final/` para `/dashboard`, `/dashboard/inventario`, `/pos` y `/dashboard/bancos`.
-- **Migraciones:** aplicadas y registradas solo en `OXYMAT-PRUEBAS`: `20261202185443`, `20261202205717`, `20261202205718`. Verificación solo lectura en producción: ninguna de esas 3 migraciones ni las 5 RPCs nuevas existe/registrada allí. Producción requiere auditoría pre-`main` + OK explícito de Waldy antes de aplicar/push.
-- **Medición preview actual (3 pasadas, mediana, 02-12-2026):** HTML/DOM listo — Bancos lista 174/423 ms, ficha banco 110/590 ms, Inicio 77/348 ms, Inventario 105/736 ms, POS 8/130 ms. Referencia: medición local al preview OXYMAT-PRUEBAS, no sustituye la comparativa final antes/después en producción. Venta POS offline interactiva completa `not measured`; posible hydration mismatch preexistente en `/dashboard/bancos` (`TextoTruncado`/`Tooltip`) fuera de ownership.
+- **Auditoría pre-`main`:** **`[accepted]`** por `Gemini 4 Neon High` en [docs/revisiones/20261203-release-pos-tickets-login.md](docs/revisiones/20261203-release-pos-tickets-login.md).
+- **Incluido en el release:**
+  1. **POS sin vendedor + secuencias `OWNED BY`:** migraciones `20261202231634_pos_ventas_sin_vendedor.sql` y `20261203015825_secuencias_propiedad_columnas.sql` (pgTAP nuevas `6/6` y `2/2`, aplicadas en pruebas y producción).
+  2. **POS teclado rápido y QZ Tray:** `+` abre directo en Efectivo con monto seleccionado y cobra; Enter reservado a scanner; F8 manual / F9 2 copias; firma RSA-SHA512 server-side (`/api/qz/certificado`, `/api/qz/firmar`, `/qz-caja/*`); runbook completo en `docs/despliegue-qz-cajas.md` (provisioning físico de cajas en pausa por Waldy).
+  3. **Tickets térmicos POS 80 mm copia exacta de Alegra:** rediseño de cierre de turno (`ticket-cierre-pos.tsx`) y factura POS (`ticket-pos.tsx`, fix de notas desde checkout y reimpresión ERP, prueba con 20 productos en `pnpm test:pdf`) + eliminación de Carta PDF muerto en POS + ticket térmico desde detalle ERP + skill `clonar-diseno-pdf`.
+  4. **Login OXYMAT + Gráfico Inicio + Guardia e-CF:** `/login` rediseñado sin textos internos + selectores E2E/captura actualizados (`Iniciar sesión`); fix Recharts en `grafico-ventas-resumen.tsx`; resumen e-CF oculto y conteo bloqueado en `0` mientras `ECF_EMISION_HABILITADA` está apagada.
+- **Validación integrada:** `pnpm typecheck` rc=0, `pnpm check` rc=0, `pnpm test` **2510 passed / 3 skipped**, `pnpm test:pdf` **2/2 passed**, `pnpm build` rc=0, `pgtap-local.sh` todas las suites nuevas en verde (solo baseline preexistente `kardex_recosteo_test.sql` 41/56/60).
+- **Rechazado y pospuesto por Verifier:** rama vieja `t3/bancos-enlace-movimientos` descartada en limpieza porque quedó desconectada tras el pase de Bancos a RPC paginada (`bancos_movimientos_pagina`); si se retoma, implementar directamente dentro de `enriquecerMovimientosPagina` en `src/lib/bancos/consultas.ts`.
+- **Migración datos Alegra (03-12):** delta 02-12 (42 facturas lógicas, 40 pagos, `E310000000042` por RD$650 aprobado por Waldy) y backfill de 25 turnos POS ya aplicados en pruebas y producción.
 
-## Bloque cerrado hoy (02-12-2026 — Olas 1 y 2 en `develop`)
+## Próximo bloque sugerido (hilo nuevo limpio — Bloque B: Saneamiento datos Alegra / Cola POS)
 
-1. **Marca OXYMAT:** logo oficial (`public/marca/logo-oxymat.png` + `empresa.logo_url`) y color `#ee6c22` en todo ERP/POS/PDF/exportaciones + candado `src/lib/marca-oxymat.test.ts`.
-2. **POS unificado y ciclo de efectivo exacto (`RD$0.00` en reposo):**
-   - `/pos/historial` unifica ventas POS y Contabilidad (ventana 15 días), descarga PDF carta (`src/lib/pos/factura-pdf.tsx`), pagos multifactura (`pago_recibido_aplicaciones`), catálogo alfabético y favoritos persistentes.
-   - Migraciones aplicadas en producción: `20261202020948_pos_traslado_cierre_y_bancos_activos.sql` y `20261202142419_pos_apertura_traslado_turno.sql` (58/58 pgTAP POS en verde).
-   - `Terminal SANDY URBAEZ`: cajón `1110` en **`RD$0.00`**, **Fondo de tesorería (apertura y cierre)** → `1111 José Bija` (`RD$78,840.00`), transferencias POS → `1112 LISTA NEGRA` (`RD$193,280.21`). `ZZCAPTURA Caja 1` desactivada.
-3. **Bancos y cajas + Ficha de Banco copia exacta de Alegra:**
-   - Solo 3 cuentas activas visibles (`1110` `RD$0.00`, `1111 José Bija` `RD$78,840.00`, `1112 LISTA NEGRA- FONDO DE TESORERIA JARDI ALCANTARA` `tipo_banco: banco` en `RD$193,280.21` con los 509 movimientos 2026 del Excel cargados).
-   - `/dashboard/bancos/[id]` reimplementada con las 7 columnas exactas de Alegra (`Fecha`, `Tercero` con RNC, `Conciliado`, `Cuenta contable` con tooltip completo, `Estado`, `Valor` verde/rojo, `Acciones`), orden descendente y `Asiento contable` en el movimiento más reciente.
-   - Dashboard «Productos más vendidos» corregido (espacio entre referencia y nombre, HALLAZGO-18).
-
-## Próximo bloque sugerido (hilo nuevo limpio — Bloque B: Saneamiento datos Alegra)
-
-Según `Auditoria-Ferreteria-vs-Alegra.md` (verificado contra BD real — **NO re-importar HALLAZGO-05/06**: ya existen `1,674` asientos `Ingreso Alegra` y `3,175` `Egreso Alegra` en `asientos`):
-1. **Fiscal/crítico:** corregir las 4 facturas `E31` renumeradas como `B01` (HALLAZGO-07), arreglar `B0200018457` / `B0200018454` (HALLAZGO-08), importar 33 notas de crédito de venta (HALLAZGO-03) y 150 facturas anuladas (HALLAZGO-04).
-2. **Operación POS/Inventario:** poblar `producto_precios` (HALLAZGO-11), `categorias_productos` (HALLAZGO-13), ~313 imágenes faltantes (HALLAZGO-12), 35 cotizaciones (HALLAZGO-09), costos promedio en `0` (HALLAZGO-14) y `contacto_id` faltante en asientos `Ingreso/Egreso Alegra`.
-3. **Opcional (requiere OK de Waldy):** borrado físico de `ZZCAPTURA Caja 1` y las 5 cuentas bancarias vacías sin movimientos (`1102`, `1106`, `1109`, `1120`, `1122`), y auditoría pre-`main` (`Gemini 4 Neon High`) para pasar `develop` → `main`.
+0. **Cola POS acordada con Waldy:** (a) banco origen en transferencias POS (`pagos_recibidos.banco_origen` Popular/Banreservas/BHD, contablemente cae en `1112 LISTA NEGRA`); (b) venta por monto (Q0 migración SQL a 4 decimales + Q1 tarjeta en «Más opciones»); (c) cuando Waldy compre/conecte la impresora térmica, seguir `docs/despliegue-qz-cajas.md` (registrar `QZ_PRIVATE_KEY_B64` en Vercel + correr `.bat` en caja).
+1. **Mejora menor no bloqueante (auditoría pre-`main`):** mover `supabase.auth.getUser()` al inicio de `POST /api/qz/firmar` (hoy ya protegido por middleware `proxy.ts`).
+2. **Saneamiento Alegra (`Auditoria-Ferreteria-vs-Alegra.md` — NO re-importar HALLAZGO-05/06):** corregir 4 facturas `E31` renumeradas como `B01` (HALLAZGO-07), `B0200018457`/`B0200018454` (HALLAZGO-08), 33 notas de crédito (HALLAZGO-03), 150 anuladas (HALLAZGO-04), `producto_precios`/`categorias_productos`/imágenes/costos promedio en `0`.
+3. **Opcional (requiere OK de Waldy):** borrado físico de `ZZCAPTURA Caja 1` y las 5 cuentas bancarias vacías sin movimientos (`1102`, `1106`, `1109`, `1120`, `1122`), y portar el enlace determinista de extractos bancarios a `enriquecerMovimientosPagina`.
 
 ## Estado e-CF OXYMAT SRL (`131488791`) — cerrado en pausa deliberada
 

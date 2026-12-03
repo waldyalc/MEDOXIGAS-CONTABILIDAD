@@ -39,9 +39,15 @@ export async function updateSession(request: NextRequest) {
   const esLogin = ruta.startsWith("/login");
   const esCallback = ruta === "/auth/callback";
   const esIcono = /^\/(?:apple-)?icon(?:-[A-Za-z0-9]+|\/[^/]+)?$/.test(ruta);
+  // El certificado digital de QZ es información pública por diseño: el propio
+  // QZ Tray espera descargarlo vía AJAX sin sesión. Firmar sí exige sesión.
+  // Lo mismo aplica a los artefactos de provisioning de la caja (override.crt
+  // y su instalador): se descargan en PCs que aún no tienen sesión del ERP.
+  const esQzCertificado = ruta === "/api/qz/certificado";
+  const esQzCaja = ruta.startsWith("/qz-caja/");
   const rutaReceptorEcf = canonizarRutaReceptorEcf(ruta);
   const esReceptorEcf = rutaReceptorEcf !== null;
-  const esPublica = esLogin || esCallback || esIcono || esReceptorEcf;
+  const esPublica = esLogin || esCallback || esIcono || esReceptorEcf || esQzCertificado || esQzCaja;
 
   if (esIcono) return NextResponse.next({ request });
   if (esReceptorEcf) {

@@ -68,7 +68,7 @@ describe("vista previa del ticket", () => {
 
     expect(conItbis.lineas[0]?.precio_unitario).toBe("295.00");
     expect(sinItbis.lineas[0]?.precio_unitario).toBe("250.00");
-    expect(conItbis.nota).toBeNull();
+    expect(conItbis.nota).toBe("ITBIS incluido");
     expect(sinItbis.nota).toBeNull();
   });
 

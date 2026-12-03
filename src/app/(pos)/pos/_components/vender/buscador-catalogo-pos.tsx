@@ -15,6 +15,7 @@ export function BuscadorCatalogoPos({
   resaltado,
   onBuscar,
   onEnter,
+  onAceptar,
   onMover,
   onLimpiar,
   limpiarToken = 0,
@@ -24,17 +25,15 @@ export function BuscadorCatalogoPos({
   resultados: number;
   resaltado: number;
   onBuscar: (texto: string) => void;
-  /** Devuelve true si el Enter se resolvió como código de barra. */
+  /** Devuelve true si el Enter se resolvió como código escaneado. */
   onEnter: (texto: string) => boolean;
+  /** Devuelve true si «+» aceptó producto/código o abrió cobro. */
+  onAceptar: (texto: string) => boolean;
   onMover: (delta: number) => void;
   onLimpiar: () => void;
   limpiarToken?: number;
 }) {
   const [texto, setTexto] = useState("");
-
-  useEffect(() => {
-    inputRef.current?.focus();
-  }, [inputRef]);
 
   useEffect(() => {
     if (limpiarToken === 0) return;
@@ -71,16 +70,14 @@ export function BuscadorCatalogoPos({
           autoComplete="off"
           onChange={(evento) => setTexto(evento.target.value)}
           onKeyDown={(evento) => {
+            if (evento.key === "+") {
+              evento.preventDefault();
+              if (onAceptar(texto.trim())) setTexto("");
+              return;
+            }
             if (evento.key === "Enter") {
               evento.preventDefault();
-              if (onEnter(texto.trim())) {
-                setTexto("");
-                return;
-              }
-              if (resultados === 1) {
-                setTexto("");
-                return;
-              }
+              if (onEnter(texto.trim())) setTexto("");
             }
             if (evento.key === "ArrowDown") {
               evento.preventDefault();
@@ -90,9 +87,9 @@ export function BuscadorCatalogoPos({
               evento.preventDefault();
               onMover(-1);
             }
-            if (evento.key === "Escape") {
+            if (evento.key === "Escape" && texto !== "") {
               evento.stopPropagation();
-              if (texto !== "") limpiar();
+              limpiar();
             }
           }}
         />
@@ -115,7 +112,9 @@ export function BuscadorCatalogoPos({
       </InputGroup>
 
       {resultados > 1 && resaltado >= 0 ? (
-        <p className="text-muted-foreground mt-1 text-xs">{resultados} resultados. Usa las flechas para elegir.</p>
+        <p className="text-muted-foreground mt-1 text-xs">
+          {resultados} resultados. Usa las flechas para elegir y + para agregar.
+        </p>
       ) : null}
     </div>
   );
