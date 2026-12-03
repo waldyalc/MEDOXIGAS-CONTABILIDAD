@@ -8,7 +8,6 @@ import { listarCategorias } from "@/lib/inventario/consultas";
 import { getNumeraciones } from "@/lib/numeraciones/consultas";
 import { getPlantillaImpresion } from "@/lib/plantillas-impresion/consultas";
 import { getConsumidorFinalId, getContactosClientesPOSPorIds, getProductosPOS } from "@/lib/pos/consultas";
-import { getVendedoresActivos } from "@/lib/vendedores/consultas";
 
 import { getContextoPOS, getCuentasPOS } from "./_components/servidor";
 import { VenderPos } from "./_components/vender/vender-pos";
@@ -32,7 +31,6 @@ export default async function Page() {
     impuestos,
     numeraciones,
     listas,
-    vendedores,
     contactos,
     cuentas,
     plantillaFactura,
@@ -50,7 +48,6 @@ export default async function Page() {
     getImpuestosActivos(),
     getNumeraciones(),
     getListasPrecios(),
-    getVendedoresActivos(),
     contactosPromesa,
     getCuentasPOS(),
     getPlantillaImpresion("factura"),
@@ -98,7 +95,6 @@ export default async function Page() {
       impuestos={impuestos}
       numeraciones={numeracionesVenta}
       listas={listas}
-      vendedores={vendedores}
       contactos={contactos}
       consumidorFinalId={consumidorFinalId}
       cuentas={cuentas.map((cuenta) => ({
