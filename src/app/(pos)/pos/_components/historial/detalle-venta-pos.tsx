@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { useRouter } from "next/navigation";
 
-import { FileText, Loader2, Printer, ReceiptText, RotateCcw } from "@/components/icons";
+import { Loader2, Printer, ReceiptText, RotateCcw } from "@/components/icons";
 import { PillEstado } from "@/components/listas/tabla-lista";
 import { ImpresionPos } from "@/components/pos/impresion-pos";
 import { TicketPos } from "@/components/pos/ticket-pos";
@@ -12,7 +12,6 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatoCantidad, formatoMoneda } from "@/lib/facturacion/formato";
-import type { Empresa } from "@/lib/facturacion/tipos";
 import { formatoDia, formatoFechaHora } from "@/lib/formato";
 import { guardarDetalleVentaOffline, leerDetalleVentaOffline } from "@/lib/pos/cache-vistas-offline";
 import { armarTicketFactura } from "@/lib/pos/impresion";
@@ -27,29 +26,15 @@ const MENSAJE_VENTA_NO_GUARDADA = "Esta venta no está guardada en este disposit
 const MENSAJE_TICKET_NO_GUARDADO =
   "Esta venta no está guardada en este dispositivo. Conéctate a internet para imprimirla.";
 
-function descargarBlob(blob: Blob, nombre: string): void {
-  const url = URL.createObjectURL(blob);
-  const enlace = document.createElement("a");
-  enlace.href = url;
-  enlace.download = nombre;
-  document.body.appendChild(enlace);
-  enlace.click();
-  enlace.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1_000);
-}
-
 export function DetalleVentaPos({
   facturaId,
   onCerrar,
   plantillaTicket,
-  plantillaFactura,
   puedeEscribir,
 }: {
   facturaId: string | null;
   onCerrar: () => void;
-  empresa: Empresa | null;
   plantillaTicket: PlantillaTicket;
-  plantillaFactura: { mostrarLogo: boolean; notas: string; terminos: string };
   puedeEscribir: boolean;
 }) {
   const router = useRouter();
@@ -57,7 +42,7 @@ export function DetalleVentaPos({
   const [detalle, setDetalle] = useState<DetalleVentaPOS | null>(null);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [imprimiendo, setImprimiendo] = useState<"ticket" | "pdf" | null>(null);
+  const [imprimiendo, setImprimiendo] = useState<"ticket" | null>(null);
   const [trabajo, setTrabajo] = useState<VentaPOSResultado | null>(null);
 
   const cargar = useCallback(
@@ -161,25 +146,6 @@ export function DetalleVentaPos({
     }
   }
 
-  async function descargarPdf() {
-    setImprimiendo("pdf");
-    try {
-      const resultado = await obtenerVentaParaImpresion();
-      if (!resultado.datos) {
-        setError(resultado.mensaje ?? MENSAJE_TICKET_NO_GUARDADO);
-        return;
-      }
-
-      const { facturaVentaAPdf, nombreArchivoFacturaPdf } = await import("@/lib/pos/factura-pdf");
-      const blob = await facturaVentaAPdf(resultado.datos, plantillaFactura);
-      descargarBlob(blob, nombreArchivoFacturaPdf(resultado.datos));
-    } catch {
-      setError("No se pudo generar el PDF. Revisa tu conexión e inténtalo de nuevo.");
-    } finally {
-      setImprimiendo(null);
-    }
-  }
-
   const origenVenta = detalle?.turno
     ? `Terminal ${detalle.terminal_nombre ?? "—"} · Turno No ${detalle.turno.numero}`
     : "Contabilidad";
@@ -256,19 +222,6 @@ export function DetalleVentaPos({
                     <Printer aria-hidden="true" />
                   )}
                   Imprimir ticket
-                </Button>
-                <Button
-                  variant="ghost"
-                  className="h-10 gap-1.5"
-                  disabled={imprimiendo !== null}
-                  onClick={() => void descargarPdf()}
-                >
-                  {imprimiendo === "pdf" ? (
-                    <Loader2 className="animate-spin" aria-hidden="true" />
-                  ) : (
-                    <FileText aria-hidden="true" />
-                  )}
-                  Descargar PDF
                 </Button>
                 {detalle.factura.estado !== "anulada" && puedeEscribir ? (
                   <Button

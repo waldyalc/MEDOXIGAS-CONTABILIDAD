@@ -6,6 +6,9 @@ import { getPerfil } from "@/lib/auth/rol";
 import { estaEmisionEcfHabilitada } from "@/lib/ecf/estado-modulo";
 import { getFacturaVista } from "@/lib/facturacion/consultas";
 import { getPlantillaImpresion } from "@/lib/plantillas-impresion/consultas";
+import { armarTicketFacturaVista } from "@/lib/pos/impresion";
+
+import { TicketFacturaErp } from "./_components/ticket-factura-erp";
 
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -16,6 +19,8 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   ]);
   if (perfil?.rol == null) redirect("/unauthorized");
   if (!datos) notFound();
+
+  const ticket = armarTicketFacturaVista(datos);
 
   return (
     <VistaDocumentoVenta
@@ -44,6 +49,11 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
           }
         />
       }
+      ticket={{
+        titulo: `factura-${datos.factura.ncf ?? datos.factura.numero}`,
+        ancho: ticket.diseno.ancho_mm,
+        nodo: <TicketFacturaErp payload={ticket} />,
+      }}
     />
   );
 }

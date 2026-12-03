@@ -2,7 +2,6 @@ import { redirect } from "next/navigation";
 
 import { getEmpresa } from "@/lib/facturacion/consultas";
 import { leerPagina, leerTamano, leerTexto, type ResultadoPagina, resumirPagina } from "@/lib/listas/parametros";
-import { getPlantillaImpresion } from "@/lib/plantillas-impresion/consultas";
 import { getHistorialPOS } from "@/lib/pos/consultas";
 import type { HistorialPOSFila } from "@/lib/pos/tipos";
 
@@ -36,11 +35,7 @@ export default async function Page({
   const pagina = leerPagina(params);
   const tamano = leerTamano(params);
 
-  const [terminales, empresa, plantillaFactura] = await Promise.all([
-    getTerminalesSeguro(),
-    getEmpresa(),
-    getPlantillaImpresion("factura"),
-  ]);
+  const [terminales, empresa] = await Promise.all([getTerminalesSeguro(), getEmpresa()]);
 
   let historial: ResultadoPagina<HistorialPOSFila> = {
     filas: [],
@@ -71,7 +66,6 @@ export default async function Page({
     hasta,
     empresa,
     plantillaTicket: terminal.plantilla_ticket,
-    plantillaFactura,
     puedeEscribir: contexto.perfil.rol !== "lector",
     hayFiltros: Boolean(q || estadoTexto || terminalParam || desdeParam || hastaParam || limpio),
     error,

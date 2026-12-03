@@ -6,7 +6,6 @@ import { getEmpresa, getListasPrecios } from "@/lib/facturacion/consultas";
 import { getImpuestosActivos } from "@/lib/impuestos/consultas";
 import { listarCategorias } from "@/lib/inventario/consultas";
 import { getNumeraciones } from "@/lib/numeraciones/consultas";
-import { getPlantillaImpresion } from "@/lib/plantillas-impresion/consultas";
 import { getConsumidorFinalId, getContactosClientesPOSPorIds, getProductosPOS } from "@/lib/pos/consultas";
 
 import { getContextoPOS, getCuentasPOS } from "./_components/servidor";
@@ -24,36 +23,23 @@ export default async function Page() {
   const contactosPromesa = consumidorFinalIdPromesa.then((consumidorFinalId) =>
     getContactosClientesPOSPorIds([consumidorFinalId, terminal.contacto_defecto_id]),
   );
-  const [
-    empresa,
-    productos,
-    categorias,
-    impuestos,
-    numeraciones,
-    listas,
-    contactos,
-    cuentas,
-    plantillaFactura,
-    plantillaCotizacion,
-    consumidorFinalId,
-  ] = await Promise.all([
-    getEmpresa(),
-    getProductosPOS({
-      almacen_id: terminal.almacen_id,
-      lista_precio_id: terminal.lista_precio_defecto_id ?? undefined,
-      limit: 50,
-      offset: 0,
-    }),
-    listarCategorias(),
-    getImpuestosActivos(),
-    getNumeraciones(),
-    getListasPrecios(),
-    contactosPromesa,
-    getCuentasPOS(),
-    getPlantillaImpresion("factura"),
-    getPlantillaImpresion("cotizacion"),
-    consumidorFinalIdPromesa,
-  ]);
+  const [empresa, productos, categorias, impuestos, numeraciones, listas, contactos, cuentas, consumidorFinalId] =
+    await Promise.all([
+      getEmpresa(),
+      getProductosPOS({
+        almacen_id: terminal.almacen_id,
+        lista_precio_id: terminal.lista_precio_defecto_id ?? undefined,
+        limit: 50,
+        offset: 0,
+      }),
+      listarCategorias(),
+      getImpuestosActivos(),
+      getNumeraciones(),
+      getListasPrecios(),
+      contactosPromesa,
+      getCuentasPOS(),
+      consumidorFinalIdPromesa,
+    ]);
 
   const numeracionesVenta = numeraciones.filter(
     (numeracion) => numeracion.activa && TIPOS_VENTA.has(numeracion.tipo_comprobante),
@@ -103,8 +89,6 @@ export default async function Page() {
         es_caja_banco: cuenta.es_caja_banco,
         tipo_banco: cuenta.tipo_banco,
       }))}
-      plantillaFactura={plantillaFactura}
-      plantillaCotizacion={plantillaCotizacion}
     />
   );
 }

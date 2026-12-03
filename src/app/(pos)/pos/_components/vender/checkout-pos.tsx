@@ -119,8 +119,6 @@ export function CheckoutPos({
   contactos,
   consumidorFinalId,
   plantillaTicket,
-  plantillaFactura,
-  plantillaCotizacion,
   onVerHistorial,
 }: {
   abierto: boolean;
@@ -141,8 +139,6 @@ export function CheckoutPos({
   contactos: (ContactoBuscado & { direccion?: string | null; telefono?: string | null })[];
   consumidorFinalId: string | null;
   plantillaTicket: PlantillaTicket;
-  plantillaFactura: { mostrarLogo: boolean; notas: string; terminos: string };
-  plantillaCotizacion: { mostrarLogo: boolean; notas: string; terminos: string };
   onVerHistorial: (ncf: string | null) => void;
 }) {
   const router = useRouter();
@@ -625,10 +621,7 @@ export function CheckoutPos({
               <DialogDescription className="sr-only">La venta se cobró correctamente.</DialogDescription>
               <ConfirmacionVenta
                 venta={venta}
-                empresa={empresa}
                 plantillaTicket={plantillaTicket}
-                plantillaFactura={plantillaFactura}
-                plantillaCotizacion={plantillaCotizacion}
                 onNuevaVenta={onCerrar}
                 onVerHistorial={onVerHistorial}
                 onCerrar={onCerrar}

@@ -15,9 +15,8 @@ import type {
 
 /**
  * Construye una `VentaPOSResultado` completa en el dispositivo para que una
- * venta local-first use exactamente el mismo modal «¡Venta completada!», el
- * mismo ticket térmico (`armarTicketFactura`) y el mismo PDF Carta
- * (`armarCartaFactura`) que una venta ya confirmada por el servidor.
+ * venta local-first use exactamente el mismo modal «¡Venta completada!» y el
+ * mismo ticket térmico (`armarTicketFactura`) que una venta ya confirmada por el servidor.
  */
 
 export interface EntradaVentaLocalResultado {

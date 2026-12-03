@@ -1,12 +1,18 @@
 import type { DocumentoVista } from "@/lib/cotizaciones/tipos";
 import { tituloTipoComprobante } from "@/lib/facturacion/comprobantes";
 import { esNcfElectronico } from "@/lib/facturacion/emision-ecf";
-import { aNumero, formatoCantidad, formatoMoneda } from "@/lib/facturacion/formato";
-import type { ContactoResumen, Empresa, FacturaDetalle, FacturaLinea } from "@/lib/facturacion/tipos";
+import { formatoCantidad, formatoMoneda } from "@/lib/facturacion/formato";
+import type { Empresa, FacturaVista, MetodoPagoVista } from "@/lib/facturacion/tipos";
 import { formatoDia, formatoFechaHora } from "@/lib/formato";
-import type { Impuesto } from "@/lib/impuestos/tipos";
 
-import { calcularLineaPOS, compararMontos, precioConImpuesto, sumarMontos } from "./calculo";
+import {
+  calcularLineaPOS,
+  centavosATexto,
+  centavosDeDecimal,
+  compararMontos,
+  precioConImpuesto,
+  sumarMontos,
+} from "./calculo";
 import { esConsumidorFinalPorRnc } from "./consumidor-final";
 import { normalizarPlantilla } from "./mapeo";
 import type {
@@ -17,14 +23,15 @@ import type {
   DevolucionPOSResultado,
   EmpresaPOS,
   EstiloTicket,
+  FacturaPOS,
   FuenteTicket,
-  ImpuestoPOS,
   InterlineadoTicket,
   LineaDevolucionPOS,
   LineaVenta,
   MetodoPOS,
   MotivoMovimientoPOS,
   MovimientoTurnoPOSResultado,
+  PagoVenta,
   PlantillaTicket,
   TamanoLetraTicket,
   TipoReembolsoPOS,
@@ -33,12 +40,8 @@ import type {
 } from "./tipos";
 
 /**
- * Armado puro de los dos formatos de impresión del POS:
- *
- * - `TicketPOSPayload`: ticket térmico de 80/57 mm. No consulta ni imprime;
- *   `TicketPos` (2D) solo pinta este objeto con `plantilla_ticket`.
- * - `DocumentoCartaFacturaPOS` / `DocumentoCartaCotizacionPOS`: props listas
- *   para `DocumentoPapel`, con montos numéricos de presentación.
+ * Armado puro del ticket térmico del POS: `TicketPOSPayload` de 80/57 mm.
+ * No consulta ni imprime; `TicketPos` solo pinta este objeto con `plantilla_ticket`.
  *
  * Nada de este módulo escribe en la base ni usa la clave de servicio.
  */
@@ -162,13 +165,6 @@ export function armarTicketOffline(entrada: EntradaTicketOffline): TicketPOSPayl
   };
 }
 
-export interface OpcionesCartaPOS {
-  mostrarLogo: boolean;
-  notas?: string | null;
-  terminos?: string | null;
-  pie?: string | null;
-}
-
 /**
  * Documento de presentación del POS (prefactura y cotización): sale del
  * carrito o de una consulta, nunca de una factura. Sin NCF ni cobro.
@@ -193,23 +189,6 @@ export const PIE_PRESENTACION = "Precios sujetos a cambio sin previo aviso.";
 export interface OpcionesTicketPOS {
   /** Hora de recepción cuando la RPC de la venta aún no devuelve `creado_en`. */
   recibido_en?: string | null;
-}
-
-export interface DocumentoCartaFacturaPOS {
-  tipo: "factura";
-  empresa: Empresa | null;
-  factura: FacturaDetalle;
-  lineas: FacturaLinea[];
-  contacto: ContactoResumen;
-  ncfVence: string | null;
-  impuestos: Impuesto[];
-  mostrarLogo: boolean;
-}
-
-export interface DocumentoCartaCotizacionPOS {
-  tipo: "cotizacion";
-  vista: DocumentoVista;
-  mostrarLogo: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -462,8 +441,71 @@ function lineaDeDevolucion(linea: LineaDevolucionPOS, plantilla: PlantillaTicket
   };
 }
 
-function totalesFactura(resultado: VentaPOSResultado): FilaTicketPOS[] {
-  const { factura, totales, lineas } = resultado;
+type FacturaTicketPOS = Pick<
+  FacturaPOS,
+  | "ncf"
+  | "tipo_comprobante"
+  | "fecha"
+  | "creado_en"
+  | "vencimiento"
+  | "estado"
+  | "pagado"
+  | "credito"
+  | "saldo"
+  | "monto_recibido"
+  | "cambio"
+>;
+
+type EmpresaTicketPOS = {
+  nombre: string | null;
+  rnc: string | null;
+  direccion: string | null;
+  telefono: string | null;
+  correo: string | null;
+  logo_url: string | null;
+  sucursal?: string | null;
+  regimen?: string | null;
+};
+
+type ContactoTicketPOS = {
+  nombre: string | null;
+  rnc_cedula: string | null;
+  direccion?: string | null;
+  tipo_identificacion?: string | null;
+};
+
+type PagoTicketPOS = Pick<PagoVenta, "metodo" | "metodo_pos" | "monto">;
+
+type DatosEcfCrudos = {
+  codigoSeguridad?: string | null;
+  fechaHoraFirma?: string | null;
+  urlQr?: string | null;
+  codigo_seguridad?: string | null;
+  fecha_hora_firma?: string | null;
+  url_qr?: string | null;
+};
+
+interface DatosTicketFactura {
+  factura: FacturaTicketPOS;
+  empresa: EmpresaTicketPOS | null;
+  contacto: ContactoTicketPOS;
+  lineas: LineaVenta[];
+  totales: Pick<TotalesPOS, "subtotal" | "descuento" | "itbis" | "otros_impuestos" | "propina" | "total">;
+  pagos: PagoTicketPOS[];
+  metodo_pago?: string;
+  vendedor?: { nombre: string } | null;
+  ncf_vence: string | null;
+  ecf?: DatosEcfCrudos | null;
+  envio?: DatosEcfCrudos | null;
+}
+
+type VentaPOSResultadoConEcf = VentaPOSResultado & {
+  ecf?: DatosEcfCrudos | null;
+  envio?: DatosEcfCrudos | null;
+};
+
+function totalesFactura(datos: DatosTicketFactura): FilaTicketPOS[] {
+  const { factura, totales, lineas } = datos;
   const bruto = sumarMontos([totales.subtotal, totales.descuento]);
   const { exento, gravado } = exentoGravado(lineas);
   const filas: FilaTicketPOS[] = [fila("Subtotal", moneda(bruto))];
@@ -498,8 +540,8 @@ function totalesFactura(resultado: VentaPOSResultado): FilaTicketPOS[] {
 }
 
 /** «Método de pago: Efectivo» del encabezado; «Combinado» si hubo varios. */
-function metodoPago(resultado: VentaPOSResultado): string | null {
-  const metodos = [...new Set(resultado.pagos.map((pago) => pago.metodo_pos))];
+function metodoPago(datos: DatosTicketFactura): string | null {
+  const metodos = [...new Set(datos.pagos.map((pago) => pago.metodo_pos))];
   if (metodos.length === 0) return null;
   if (metodos.length > 1) return "Combinado";
   const unico = metodos[0];
@@ -510,39 +552,25 @@ function metodoPago(resultado: VentaPOSResultado): string | null {
  * Cobro debajo del Total, como Alegra: «Total recibido: RD$X» y «Cambio: RD$X».
  * Ya no es un bloque «Pagos» aparte: el método va en el encabezado.
  */
-function cobroFactura(resultado: VentaPOSResultado): FilaTicketPOS[] {
+function cobroFactura(datos: DatosTicketFactura): FilaTicketPOS[] {
   const filas: FilaTicketPOS[] = [];
-  const montoRecibido = resultado.factura.monto_recibido ?? "0";
+  const montoRecibido = datos.factura.monto_recibido ?? "0";
   const recibido =
-    compararMontos(montoRecibido, "0") > 0 ? montoRecibido : sumarMontos(resultado.pagos.map((pago) => pago.monto));
+    compararMontos(montoRecibido, "0") > 0 ? montoRecibido : sumarMontos(datos.pagos.map((pago) => pago.monto));
 
   if (compararMontos(recibido, "0") > 0) {
     filas.push(fila("Total recibido", moneda(recibido)));
   }
-  if (resultado.factura.cambio && compararMontos(resultado.factura.cambio, "0") > 0) {
-    filas.push(fila("Cambio", moneda(resultado.factura.cambio)));
+  if (datos.factura.cambio && compararMontos(datos.factura.cambio, "0") > 0) {
+    filas.push(fila("Cambio", moneda(datos.factura.cambio)));
   }
 
   return filas;
 }
 
-type DatosEcfCrudos = {
-  codigoSeguridad?: string | null;
-  fechaHoraFirma?: string | null;
-  urlQr?: string | null;
-  codigo_seguridad?: string | null;
-  fecha_hora_firma?: string | null;
-  url_qr?: string | null;
-};
-
-type VentaPOSResultadoConEcf = VentaPOSResultado & {
-  ecf?: DatosEcfCrudos | null;
-  envio?: DatosEcfCrudos | null;
-};
-
-function datosEcfVenta(resultado: VentaPOSResultadoConEcf, ncf: string | null): EcfTicketPOS | null {
+function datosEcfVenta(datos: DatosTicketFactura, ncf: string | null): EcfTicketPOS | null {
   if (!esNcfElectronico(ncf)) return null;
-  const fuente = resultado.ecf ?? resultado.envio;
+  const fuente = datos.ecf ?? datos.envio;
   const codigoSeguridad = fuente?.codigoSeguridad?.trim() || fuente?.codigo_seguridad?.trim() || "";
   const urlQr = fuente?.urlQr?.trim() || fuente?.url_qr?.trim() || "";
   if (!codigoSeguridad || !urlQr) return null;
@@ -551,7 +579,7 @@ function datosEcfVenta(resultado: VentaPOSResultadoConEcf, ncf: string | null): 
 }
 
 function encabezadoConEmpresa(
-  empresa: VentaPOSResultado["empresa"] | CotizacionPOSResultado["empresa"],
+  empresa: EmpresaTicketPOS | null,
   titulo: string,
   lineas: string[],
   anulada = false,
@@ -563,46 +591,161 @@ function encabezadoConEmpresa(
 // Tickets
 // ---------------------------------------------------------------------------
 
-export function armarTicketFactura(
-  resultado: VentaPOSResultadoConEcf,
-  plantilla?: PlantillaTicket | null,
+function payloadTicketFactura(
+  datos: DatosTicketFactura,
+  plantilla: PlantillaTicket | null | undefined,
   opciones: OpcionesTicketPOS = {},
+  plantillaTerminal?: PlantillaTicket | null,
 ): TicketPOSPayload {
-  const normalizada = normalizarPlantilla(plantilla ?? resultado.terminal.plantilla_ticket);
-  const factura = resultado.factura;
+  const normalizada = normalizarPlantilla(plantilla ?? plantillaTerminal);
+  const factura = datos.factura;
   const esCredito = compararMontos(factura.saldo, "0") > 0 || compararMontos(factura.credito, "0") > 0;
-  const metodo = metodoPago(resultado);
-  const ecf = datosEcfVenta(resultado, factura.ncf);
+  const metodo = datos.metodo_pago ?? metodoPago(datos);
+  const ecf = datosEcfVenta(datos, factura.ncf);
   const lineas = [
     ...(factura.ncf ? [`NCF ${factura.ncf}`] : []),
     `Fecha: ${fechaConHora(factura.fecha, factura.creado_en ?? opciones.recibido_en)}`,
     `Tipo de pago: ${esCredito ? "Crédito" : "Contado"}`,
     ...(metodo ? [`Método de pago: ${metodo}`] : []),
-    ...(normalizada.mostrar_vendedor && resultado.vendedor ? [`Vendedor: ${resultado.vendedor.nombre}`] : []),
+    ...(normalizada.mostrar_vendedor && datos.vendedor ? [`Vendedor: ${datos.vendedor.nombre}`] : []),
     `Vencimiento: ${formatoDia(factura.vencimiento)}`,
-    ...(resultado.ncf_vence ? [`Vence NCF: ${formatoDia(resultado.ncf_vence)}`] : []),
+    ...(datos.ncf_vence ? [`Vence NCF: ${formatoDia(datos.ncf_vence)}`] : []),
   ];
 
   return {
     tipo: "factura",
-    diseno: disenoDe(normalizada, resultado.empresa),
+    diseno: disenoDe(normalizada, datos.empresa),
     encabezado: encabezadoConEmpresa(
-      resultado.empresa,
+      datos.empresa,
       tituloTipoComprobante(factura.tipo_comprobante),
       lineas,
       factura.estado === "anulada",
     ),
-    cliente: clienteDe(resultado.contacto),
-    lineas: resultado.lineas.map((linea) => lineaDeVenta(linea, normalizada)),
+    cliente: clienteDe(datos.contacto),
+    lineas: datos.lineas.map((linea) => lineaDeVenta(linea, normalizada)),
     bloques: [],
-    totales: totalesFactura(resultado),
-    pagos: cobroFactura(resultado),
-    resumen: resumenLineas(resultado.lineas),
+    totales: totalesFactura(datos),
+    pagos: cobroFactura(datos),
+    resumen: resumenLineas(datos.lineas),
     ...(ecf ? { ecf } : {}),
     nota: null,
     pie: normalizada.pie_ticket,
     anulada: factura.estado === "anulada",
   };
+}
+
+export function armarTicketFactura(
+  resultado: VentaPOSResultadoConEcf,
+  plantilla?: PlantillaTicket | null,
+  opciones: OpcionesTicketPOS = {},
+): TicketPOSPayload {
+  return payloadTicketFactura(resultado, plantilla, opciones, resultado.terminal.plantilla_ticket);
+}
+
+function textoMontoVista(valor: number | string | null | undefined): Decimal {
+  return centavosATexto(centavosDeDecimal(String(valor ?? 0)) ?? 0);
+}
+
+function textoMontoVistaONulo(valor: number | string | null | undefined): Decimal | null {
+  return valor == null ? null : textoMontoVista(valor);
+}
+
+function saldoFacturaVista(total: Decimal, pagado: Decimal, credito: Decimal, retenido: Decimal): Decimal {
+  return centavosATexto(
+    (centavosDeDecimal(total) ?? 0) -
+      (centavosDeDecimal(pagado) ?? 0) -
+      (centavosDeDecimal(credito) ?? 0) -
+      (centavosDeDecimal(retenido) ?? 0),
+  );
+}
+
+function metodoPosDeFacturaVista(metodo: MetodoPagoVista): MetodoPOS {
+  if (metodo === "efectivo") return "efectivo";
+  if (metodo === "tarjeta") return "tarjeta_debito";
+  return "transferencia";
+}
+
+function metodoPagoFacturaVista(pagos: FacturaVista["pagos"]): string | undefined {
+  const metodos = [...new Set(pagos.filter((pago) => pago.estado === "activo").map((pago) => pago.metodo))];
+  if (metodos.length === 1 && metodos[0] === "cheque") return "Cheque";
+  if (metodos.length > 1 && metodos.includes("cheque")) return "Combinado";
+  return undefined;
+}
+
+export function armarTicketFacturaVista(vista: FacturaVista, plantilla?: PlantillaTicket | null): TicketPOSPayload {
+  const factura = vista.factura;
+  const subtotal = textoMontoVista(factura.subtotal);
+  const descuento = textoMontoVista(factura.descuento);
+  const itbis = textoMontoVista(factura.itbis);
+  const otrosImpuestos = textoMontoVista(factura.otros_impuestos);
+  const propina = textoMontoVista(factura.propina);
+  const total = textoMontoVista(factura.total);
+  const pagado = textoMontoVista(factura.pagado);
+  const credito = textoMontoVista(factura.credito);
+  const retenido = textoMontoVista(factura.retenido);
+  const saldo = saldoFacturaVista(total, pagado, credito, retenido);
+  const montoRecibido = textoMontoVistaONulo(factura.monto_recibido);
+  const cambio = textoMontoVistaONulo(factura.cambio);
+
+  const lineas: LineaVenta[] = vista.lineas.map((linea) => ({
+    id: linea.id,
+    producto_id: linea.producto_id,
+    producto_nombre: null,
+    referencia: null,
+    descripcion: linea.descripcion,
+    cantidad: String(linea.cantidad),
+    unidad_id: linea.unidad_id ?? null,
+    unidad_nombre: linea.unidad_nombre ?? null,
+    factor_base: linea.factor_base == null ? null : String(linea.factor_base),
+    precio: textoMontoVista(linea.precio),
+    descuento_pct: String(linea.descuento_pct),
+    itbis_tasa: String(linea.itbis_tasa),
+    impuesto_id: linea.impuesto_id,
+    subtotal: textoMontoVista(linea.subtotal),
+    itbis: textoMontoVista(linea.itbis),
+    total: textoMontoVista(linea.total),
+    costo_unitario: null,
+  }));
+
+  const datos: DatosTicketFactura = {
+    factura: {
+      ncf: factura.ncf,
+      tipo_comprobante: factura.tipo_comprobante,
+      fecha: factura.fecha,
+      creado_en: factura.creado_en ?? null,
+      vencimiento: factura.vencimiento,
+      estado: factura.estado,
+      pagado,
+      credito,
+      saldo,
+      monto_recibido: montoRecibido,
+      cambio,
+    },
+    empresa: vista.empresa,
+    contacto: vista.contacto,
+    lineas,
+    totales: {
+      subtotal,
+      descuento,
+      itbis,
+      otros_impuestos: otrosImpuestos,
+      propina,
+      total,
+    },
+    pagos: vista.pagos
+      .filter((pago) => pago.estado === "activo")
+      .map((pago) => ({
+        metodo: pago.metodo,
+        metodo_pos: metodoPosDeFacturaVista(pago.metodo),
+        monto: textoMontoVista(pago.monto),
+      })),
+    metodo_pago: metodoPagoFacturaVista(vista.pagos),
+    vendedor: null,
+    ncf_vence: vista.ncfVence,
+    envio: vista.envio,
+  };
+
+  return payloadTicketFactura(datos, plantilla);
 }
 
 /**
@@ -963,155 +1106,5 @@ export function armarTicketMovimiento(
     nota: null,
     pie: normalizada.pie_ticket,
     anulada: false,
-  };
-}
-
-// ---------------------------------------------------------------------------
-// PDF Carta (props de DocumentoPapel)
-// ---------------------------------------------------------------------------
-
-function tipoImpuesto(valor: string): Impuesto["tipo"] {
-  if (valor === "itbis" || valor === "otro" || valor === "propina" || valor === "exento" || valor === "ninguno") {
-    return valor;
-  }
-  return "otro";
-}
-
-function impuestosCarta(impuestos: readonly ImpuestoPOS[]): Impuesto[] {
-  return impuestos.map((impuesto) => ({
-    id: impuesto.id,
-    codigo: impuesto.codigo,
-    nombre: impuesto.nombre,
-    tipo: tipoImpuesto(impuesto.tipo),
-    tarifa: aNumero(impuesto.tarifa),
-    cuenta_id: impuesto.cuenta_id,
-    activo: impuesto.activo,
-    orden: impuesto.orden,
-  }));
-}
-
-function empresaCarta(empresa: VentaPOSResultado["empresa"]): Empresa | null {
-  if (!empresa) return null;
-  return {
-    id: empresa.id,
-    nombre: empresa.nombre ?? "",
-    rnc: empresa.rnc,
-    direccion: empresa.direccion,
-    telefono: empresa.telefono,
-    correo: empresa.correo,
-    logo_url: empresa.logo_url,
-  };
-}
-
-function contactoCarta(contacto: VentaPOSResultado["contacto"]): ContactoResumen {
-  return {
-    id: contacto.id,
-    nombre: contacto.nombre,
-    rnc_cedula: contacto.rnc_cedula,
-    direccion: contacto.direccion,
-    telefono: contacto.telefono,
-    lista_precio_id: contacto.lista_precio_id,
-  };
-}
-
-function lineasCarta(lineas: readonly LineaVenta[]): FacturaLinea[] {
-  return lineas.map((linea) => ({
-    id: linea.id,
-    producto_id: linea.producto_id,
-    descripcion: linea.descripcion,
-    cantidad: aNumero(linea.cantidad),
-    precio: aNumero(linea.precio),
-    descuento_pct: aNumero(linea.descuento_pct),
-    itbis_tasa: aNumero(linea.itbis_tasa),
-    impuesto_id: linea.impuesto_id,
-    subtotal: aNumero(linea.subtotal),
-    itbis: aNumero(linea.itbis),
-    total: aNumero(linea.total),
-  }));
-}
-
-/** Props completas para `<DocumentoPapel tipo="factura" {...carta} />`. */
-export function armarCartaFactura(resultado: VentaPOSResultado, opciones: OpcionesCartaPOS): DocumentoCartaFacturaPOS {
-  const factura = resultado.factura;
-  const detalle: FacturaDetalle = {
-    id: factura.id,
-    numero: factura.numero,
-    ncf: factura.ncf,
-    tipo_comprobante: factura.tipo_comprobante,
-    contacto_id: resultado.contacto.id,
-    fecha: factura.fecha,
-    vencimiento: factura.vencimiento,
-    total: aNumero(factura.total),
-    pagado: aNumero(factura.pagado),
-    credito: aNumero(factura.credito),
-    retenido: aNumero(factura.retenido),
-    estado: factura.estado,
-    subtotal: aNumero(factura.subtotal),
-    descuento: aNumero(factura.descuento),
-    itbis: aNumero(factura.itbis),
-    otros_impuestos: aNumero(factura.otros_impuestos),
-    propina: aNumero(factura.propina),
-    notas: factura.notas ?? opciones.notas ?? null,
-    terminos: factura.terminos ?? opciones.terminos ?? null,
-    pie: factura.pie ?? opciones.pie ?? null,
-    asiento_id: factura.asiento_id,
-    vendedor_id: factura.vendedor_id,
-    centro_costo_id: factura.centro_costo_id,
-  };
-
-  return {
-    tipo: "factura",
-    empresa: empresaCarta(resultado.empresa),
-    factura: detalle,
-    lineas: lineasCarta(resultado.lineas),
-    contacto: contactoCarta(resultado.contacto),
-    ncfVence: resultado.ncf_vence,
-    impuestos: impuestosCarta(resultado.impuestos),
-    mostrarLogo: opciones.mostrarLogo,
-  };
-}
-
-/** Props completas para `<DocumentoPapel tipo="cotizacion" {...carta} />`. */
-export function armarCartaCotizacion(
-  resultado: CotizacionPOSResultado,
-  opciones: OpcionesCartaPOS,
-): DocumentoCartaCotizacionPOS {
-  const cotizacion = resultado.cotizacion;
-  const estado: DocumentoVista["documento"]["estado"] =
-    cotizacion.estado === "anulada" || cotizacion.estado === "convertida" ? cotizacion.estado : "abierta";
-
-  const documento: DocumentoVista["documento"] = {
-    id: cotizacion.id,
-    numero: cotizacion.numero,
-    contacto_id: cotizacion.contacto_id,
-    fecha: cotizacion.fecha,
-    vencimiento: cotizacion.vencimiento,
-    total: aNumero(cotizacion.total),
-    estado,
-    factura_id: null,
-    subtotal: aNumero(cotizacion.subtotal),
-    descuento: aNumero(cotizacion.descuento),
-    itbis: aNumero(cotizacion.itbis),
-    otros_impuestos: aNumero(cotizacion.otros_impuestos),
-    propina: aNumero(cotizacion.propina),
-    notas: cotizacion.notas ?? opciones.notas ?? null,
-    terminos: cotizacion.terminos ?? opciones.terminos ?? null,
-    vendedor_id: cotizacion.vendedor_id,
-    centro_costo_id: cotizacion.centro_costo_id,
-  };
-
-  return {
-    tipo: "cotizacion",
-    vista: {
-      documento,
-      lineas: lineasCarta(resultado.lineas),
-      impuestos: impuestosCarta(resultado.impuestos),
-      contacto: contactoCarta(resultado.contacto),
-      empresa: empresaCarta(resultado.empresa),
-      facturaRelacionada: null,
-      cotizacionOrigen: null,
-      remisionRelacionada: null,
-    },
-    mostrarLogo: opciones.mostrarLogo,
   };
 }

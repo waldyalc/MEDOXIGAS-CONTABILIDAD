@@ -436,7 +436,7 @@ export async function getFacturaVista(id: string): Promise<FacturaVista | null> 
   const factura = await supabase
     .from("facturas")
     .select(
-      "id, numero, ncf, tipo_comprobante, contacto_id, vendedor_id, centro_costo_id, fecha, vencimiento, subtotal, descuento, itbis, otros_impuestos, propina, total, pagado, credito, retenido, estado, notas, terminos, pie, asiento_id",
+      "id, numero, ncf, tipo_comprobante, contacto_id, vendedor_id, centro_costo_id, fecha, vencimiento, subtotal, descuento, itbis, otros_impuestos, propina, total, pagado, credito, retenido, estado, notas, terminos, pie, asiento_id, creado_en, origen, turno_id, almacen_id, monto_recibido, cambio",
     )
     .eq("id", id)
     .maybeSingle()
@@ -463,14 +463,14 @@ export async function getFacturaVista(id: string): Promise<FacturaVista | null> 
     supabase
       .from("factura_lineas")
       .select(
-        "id, producto_id, descripcion, cantidad, precio, descuento_pct, itbis_tasa, impuesto_id, subtotal, itbis, total",
+        "id, producto_id, descripcion, cantidad, precio, descuento_pct, itbis_tasa, impuesto_id, unidad_id, unidad_nombre, factor_base, subtotal, itbis, total",
       )
       .eq("factura_id", id)
       .order("id")
       .returns<FacturaLinea[]>(),
     supabase
       .from("contactos")
-      .select("id, nombre, rnc_cedula, direccion, telefono")
+      .select("id, nombre, rnc_cedula, direccion, telefono, tipo_identificacion")
       .eq("id", factura.data.contacto_id)
       .maybeSingle()
       .returns<ContactoResumen | null>(),

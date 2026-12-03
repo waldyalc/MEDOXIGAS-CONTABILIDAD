@@ -2,50 +2,34 @@
 
 import { useState } from "react";
 
-import { Check, FileText, Printer } from "@/components/icons";
-import { CartaCotizacionPOS, CartaFacturaPOS } from "@/components/pos/documento-carta-pos";
+import { Check, Printer } from "@/components/icons";
 import { ImpresionPos } from "@/components/pos/impresion-pos";
 import { TicketPos } from "@/components/pos/ticket-pos";
 import { Button } from "@/components/ui/button";
 import { formatoMoneda } from "@/lib/facturacion/formato";
-import type { Empresa } from "@/lib/facturacion/tipos";
-import {
-  armarCartaCotizacion,
-  armarCartaFactura,
-  armarTicketCotizacion,
-  armarTicketFactura,
-} from "@/lib/pos/impresion";
+import { armarTicketCotizacion, armarTicketFactura } from "@/lib/pos/impresion";
 import type { CotizacionPOSResultado, PlantillaTicket, VentaPOSResultado } from "@/lib/pos/tipos";
 
 type Trabajo =
   | { tipo: "ticket"; titulo: string; venta: VentaPOSResultado }
-  | { tipo: "carta"; titulo: string; venta: VentaPOSResultado }
-  | { tipo: "ticket-cotizacion"; titulo: string; cotizacion: CotizacionPOSResultado }
-  | { tipo: "carta-cotizacion"; titulo: string; cotizacion: CotizacionPOSResultado };
+  | { tipo: "ticket-cotizacion"; titulo: string; cotizacion: CotizacionPOSResultado };
 
 export function ConfirmacionVenta({
   venta,
   cotizacion,
-  empresa,
   plantillaTicket,
-  plantillaFactura,
-  plantillaCotizacion,
   onNuevaVenta,
   onVerHistorial,
   onCerrar,
 }: {
   venta?: VentaPOSResultado | null;
   cotizacion?: CotizacionPOSResultado | null;
-  empresa: Empresa | null;
   plantillaTicket: PlantillaTicket;
-  plantillaFactura: { mostrarLogo: boolean; notas: string; terminos: string };
-  plantillaCotizacion: { mostrarLogo: boolean; notas: string; terminos: string };
   onNuevaVenta: () => void;
   onVerHistorial: (ncf: string | null) => void;
   onCerrar: () => void;
 }) {
   const [trabajo, setTrabajo] = useState<Trabajo | null>(null);
-  const puedeCarta = Boolean(empresa?.nombre?.trim());
 
   if (!venta && !cotizacion) return null;
 
@@ -71,35 +55,6 @@ export function ConfirmacionVenta({
       });
     }
   }
-
-  function imprimirCarta() {
-    if (!puedeCarta) return;
-    if (venta) {
-      setTrabajo({
-        tipo: "carta",
-        titulo: `factura-${venta.factura.ncf ?? venta.factura.numero}`,
-        venta,
-      });
-      return;
-    }
-    if (cotizacion) {
-      setTrabajo({
-        tipo: "carta-cotizacion",
-        titulo: `cotizacion-${cotizacion.cotizacion.numero}`,
-        cotizacion,
-      });
-    }
-  }
-
-  const mostrarLogoFactura = plantillaFactura.mostrarLogo && Boolean(empresa?.logo_url);
-  const mostrarLogoCotizacion = plantillaCotizacion.mostrarLogo && Boolean(empresa?.logo_url);
-
-  const botonCarta = (
-    <Button variant="outline" className="h-11 gap-1.5" disabled={!puedeCarta} onClick={imprimirCarta}>
-      <FileText aria-hidden="true" />
-      PDF Carta
-    </Button>
-  );
 
   return (
     <div className="flex flex-col items-center gap-4 text-center">
@@ -143,7 +98,6 @@ export function ConfirmacionVenta({
           <Printer aria-hidden="true" />
           Imprimir ticket
         </Button>
-        {puedeCarta ? botonCarta : <span title="Falta el nombre de la empresa en Configuración.">{botonCarta}</span>}
         <Button className="bg-pos-primario hover:bg-pos-primario-hover h-11 text-white" onClick={onNuevaVenta}>
           Nueva venta
         </Button>
@@ -173,36 +127,12 @@ export function ConfirmacionVenta({
       </div>
 
       {trabajo ? (
-        <ImpresionPos
-          titulo={trabajo.titulo}
-          ancho={
-            trabajo.tipo === "ticket" || trabajo.tipo === "ticket-cotizacion" ? plantillaTicket.ancho_mm : undefined
-          }
-          onCerrar={() => setTrabajo(null)}
-        >
+        <ImpresionPos titulo={trabajo.titulo} ancho={plantillaTicket.ancho_mm} onCerrar={() => setTrabajo(null)}>
           {trabajo.tipo === "ticket" ? (
             <TicketPos payload={armarTicketFactura(trabajo.venta, plantillaTicket)} />
           ) : null}
           {trabajo.tipo === "ticket-cotizacion" ? (
             <TicketPos payload={armarTicketCotizacion(trabajo.cotizacion, plantillaTicket)} />
-          ) : null}
-          {trabajo.tipo === "carta" ? (
-            <CartaFacturaPOS
-              datos={armarCartaFactura(trabajo.venta, {
-                mostrarLogo: mostrarLogoFactura,
-                notas: plantillaFactura.notas,
-                terminos: plantillaFactura.terminos,
-              })}
-            />
-          ) : null}
-          {trabajo.tipo === "carta-cotizacion" ? (
-            <CartaCotizacionPOS
-              datos={armarCartaCotizacion(trabajo.cotizacion, {
-                mostrarLogo: mostrarLogoCotizacion,
-                notas: plantillaCotizacion.notas,
-                terminos: plantillaCotizacion.terminos,
-              })}
-            />
           ) : null}
         </ImpresionPos>
       ) : null}

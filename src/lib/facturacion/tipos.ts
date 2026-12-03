@@ -28,6 +28,7 @@ export interface ContactoResumen {
   rnc_cedula: string | null;
   direccion: string | null;
   telefono?: string | null;
+  tipo_identificacion?: string | null;
   lista_precio_id?: string | null;
 }
 
@@ -81,6 +82,12 @@ export interface FacturaDetalle extends FacturaLista {
   asiento_id: string | null;
   vendedor_id: string | null;
   centro_costo_id: string | null;
+  creado_en?: string | null;
+  origen?: string | null;
+  turno_id?: string | null;
+  almacen_id?: string | null;
+  monto_recibido?: number | null;
+  cambio?: number | null;
 }
 
 export interface FacturaLinea {
@@ -92,6 +99,9 @@ export interface FacturaLinea {
   descuento_pct: number;
   itbis_tasa: number;
   impuesto_id: string | null;
+  unidad_id?: string | null;
+  unidad_nombre?: string | null;
+  factor_base?: number | null;
   subtotal: number;
   itbis: number;
   total: number;
