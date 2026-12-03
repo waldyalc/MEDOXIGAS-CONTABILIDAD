@@ -1,6 +1,6 @@
 "use client";
 
-import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { useRouter } from "next/navigation";
 
@@ -61,6 +61,7 @@ import {
   motivoFallbackImpresionDirecta,
   type OrigenCheckoutPOS,
   resolverEnterCheckoutPOS,
+  vistaInicialCheckoutPOS,
 } from "@/lib/pos/flujo-rapido";
 import { armarTicketPrefactura } from "@/lib/pos/impresion";
 import type { CopiasImpresionDirecta, ResultadoImpresionDirecta } from "@/lib/pos/impresion-directa";
@@ -163,10 +164,12 @@ export function CheckoutPos({
   const carrito = useCarritoPOS();
   const offline = useOfflinePOS();
   const { activa, totales } = carrito;
-  const [vista, setVista] = useState<"metodos" | "detalle">("metodos");
+  const vistaInicial = vistaInicialCheckoutPOS(origenApertura);
+  const [vista, setVista] = useState(vistaInicial);
   const [modo, setModo] = useState<ModoCobro>("efectivo");
-  const [recibido, setRecibido] = useState("");
-  const [aplicado, setAplicado] = useState("");
+  const [recibido, setRecibido] = useState(totales.total);
+  const [aplicado, setAplicado] = useState(totales.total);
+  const efectivoRecibidoRef = useRef<HTMLInputElement>(null);
   const [filas, setFilas] = useState<FilaCombinada[]>([]);
   const [bancoTransferenciaId, setBancoTransferenciaId] = useState("");
   const [notas, setNotas] = useState("");
@@ -220,7 +223,7 @@ export function CheckoutPos({
 
   useEffect(() => {
     if (!abierto) return;
-    setVista("metodos");
+    setVista(vistaInicial);
     setModo("efectivo");
     setFilas([]);
     setBancoTransferenciaId(bancoPreseleccionado);
@@ -234,7 +237,7 @@ export function CheckoutPos({
     setImprimiendoSoporte(false);
     setFalloImpresionDirecta(null);
     setAvisoEfectivoInsuficiente(false);
-  }, [abierto, bancoPreseleccionado]);
+  }, [abierto, bancoPreseleccionado, vistaInicial]);
 
   useEffect(() => {
     if (!abierto || venta) return;
@@ -492,14 +495,14 @@ export function CheckoutPos({
   }
 
   /**
-   * Máquina de Enter del flujo rápido (`resolverEnterCheckoutPOS`):
+   * Máquina de aceptar del flujo rápido (`resolverEnterCheckoutPOS`):
    * métodos → elige efectivo, efectivo → cobra, confirmación → nueva venta.
    * Vive en el contenido del diálogo, así las teclas de otros modales o del
    * catálogo nunca la disparan; selects, textarea y «Cancelar»/la X conservan
    * su comportamiento nativo (`esObjetoBloqueadoParaEnterPOS`).
    */
   function alTeclearEnter(evento: KeyboardEvent) {
-    if (evento.key !== "Enter") return;
+    if (evento.key !== "Enter" && evento.key !== "+") return;
     // «Venta pendiente de guardar» no es parte de la máquina: sus botones mandan.
     if (pendiente !== null) return;
     if (esObjetoBloqueadoParaEnterPOS(evento.target, { permitirBotones: true, permitirInputCobro: true })) return;
@@ -581,7 +584,11 @@ export function CheckoutPos({
   return (
     <>
       <Dialog open={abierto} onOpenChange={cerrar}>
-        <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-[640px]" onKeyDown={alTeclearEnter}>
+        <DialogContent
+          className="max-h-[92dvh] overflow-y-auto sm:max-w-[640px]"
+          initialFocus={vistaInicial === "detalle" ? efectivoRecibidoRef : true}
+          onKeyDown={alTeclearEnter}
+        >
           {venta ? (
             <>
               <DialogTitle className="sr-only">Venta registrada</DialogTitle>
@@ -778,6 +785,7 @@ export function CheckoutPos({
                             </InputGroupAddon>
                             <InputGroupInput
                               id="efectivo-recibido"
+                              ref={efectivoRecibidoRef}
                               data-pos-enter-cobrar
                               value={recibido}
                               inputMode="decimal"

@@ -86,12 +86,23 @@ describe("cableado del flujo rápido de teclado POS", () => {
     expect(vender).toContain("La búsqueda del código tardó demasiado.");
   });
 
-  test("el checkout ejecuta la máquina de Enter en su contenido y cobra por la trayectoria única", () => {
+  test("el checkout ejecuta la máquina de Enter/+ en su contenido y cobra por la trayectoria única", () => {
     expect(checkout).toContain("onKeyDown={alTeclearEnter}");
+    expect(checkout).toContain('evento.key !== "Enter" && evento.key !== "+"');
     expect(checkout).toContain("resolverEnterCheckoutPOS({");
     expect(checkout).toContain("ejecutarCobroPOS({");
     expect(checkout, "El input de efectivo es el único input que cobra con Enter").toContain("data-pos-enter-cobrar");
     expect(checkout, "«Cancelar» conserva su acción nativa").toContain("data-pos-enter-ignore");
+  });
+
+  test("la tecla más abre directo en efectivo y el origen manual conserva métodos", () => {
+    expect(checkout).toContain("vistaInicialCheckoutPOS(origenApertura)");
+    expect(checkout).toContain("setVista(vistaInicial)");
+    expect(checkout).toContain('initialFocus={vistaInicial === "detalle"');
+    expect(checkout).toContain("ref={efectivoRecibidoRef}");
+    expect(vender, "cada apertura remonta el checkout para arrancar en la vista exacta de su origen").toContain(
+      'key={`${checkoutAbierto ? "abierto" : "cerrado"}-${origenCheckout}`}',
+    );
   });
 
   test("la autoimpresión del checkout depende del origen y nunca aplica al manual", () => {

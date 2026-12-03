@@ -136,7 +136,13 @@ const NUMERACION = {
 
 type ImprimirDirecta = (venta: VentaPOSResultado, copias: CopiasImpresionDirecta) => Promise<ResultadoImpresionDirecta>;
 
-function CheckoutHarness({ onImprimirDirecta }: { onImprimirDirecta?: ImprimirDirecta }) {
+function CheckoutHarness({
+  onImprimirDirecta,
+  origenApertura = "rapido",
+}: {
+  onImprimirDirecta?: ImprimirDirecta;
+  origenApertura?: "manual" | "rapido";
+}) {
   const [abierto, setAbierto] = useState(true);
   return (
     <>
@@ -166,7 +172,7 @@ function CheckoutHarness({ onImprimirDirecta }: { onImprimirDirecta?: ImprimirDi
         consumidorFinalId={IDS.consumidorFinal}
         plantillaTicket={PLANTILLA_TICKET_DEFECTO}
         onVerHistorial={() => undefined}
-        origenApertura="rapido"
+        origenApertura={origenApertura}
         onImprimirDirecta={onImprimirDirecta}
       />
     </>
@@ -210,6 +216,12 @@ async function presionarEnter(elemento: Element) {
   });
 }
 
+async function presionarMas(elemento: Element) {
+  await act(async () => {
+    elemento.dispatchEvent(new window.KeyboardEvent("keydown", { key: "+", bubbles: true, cancelable: true }));
+  });
+}
+
 function dialogo(): HTMLElement {
   const elemento = document.body.querySelector<HTMLElement>('[data-slot="dialog-content"]');
   if (!elemento) throw new Error("no se renderizó el diálogo de cobro");
@@ -222,12 +234,12 @@ function inputEfectivo(): HTMLInputElement {
   return input;
 }
 
-async function renderizarCheckout(onImprimirDirecta?: ImprimirDirecta) {
+async function renderizarCheckout(onImprimirDirecta?: ImprimirDirecta, origenApertura: "manual" | "rapido" = "rapido") {
   const contenedor = document.createElement("div");
   document.body.appendChild(contenedor);
   const root = createRoot(contenedor);
   await act(async () => {
-    root.render(<CheckoutHarness onImprimirDirecta={onImprimirDirecta} />);
+    root.render(<CheckoutHarness onImprimirDirecta={onImprimirDirecta} origenApertura={origenApertura} />);
   });
   raices.push({ root, contenedor });
   await esperarCiclo();
@@ -249,12 +261,47 @@ afterEach(async () => {
   document.body.innerHTML = "";
 });
 
-describe("integración real del checkout con Enter", () => {
+describe("integración real del checkout con Enter/+", () => {
+  it("el origen rápido abre directamente en efectivo con el monto exacto enfocado", async () => {
+    await renderizarCheckout();
+
+    const input = inputEfectivo();
+    expect(input.value).toBe("236.00");
+    expect(document.activeElement).toBe(input);
+    expect(document.body.textContent).toContain("Cambiar método");
+    expect(document.body.textContent).not.toContain("Otros métodos");
+  });
+
+  it("el origen manual sigue abriendo en la pantalla de métodos", async () => {
+    await renderizarCheckout(undefined, "manual");
+
+    expect(document.body.textContent).toContain("Otros métodos");
+    expect(document.body.querySelector("#efectivo-recibido")).toBeNull();
+  });
+
+  it("la tecla más cobra desde la ventana directa de efectivo exacto", async () => {
+    mocks.offline.encolar.mockImplementation(async (_tipo?: string, _payload?: unknown, snapshot?: unknown) => {
+      if (typeof snapshot === "function") {
+        (snapshot as (contexto: { uuid: string; folio: string }) => Record<string, unknown>)({
+          uuid: IDS.factura,
+          folio: "B0200000007",
+        });
+      }
+      return {};
+    });
+    await renderizarCheckout();
+
+    await presionarMas(inputEfectivo());
+    await esperarCiclo();
+
+    expect(document.body.textContent).toContain("¡Venta completada!");
+    expect(mocks.offline.encolar).toHaveBeenCalledTimes(1);
+  });
+
   it("con efectivo insuficiente Enter no cobra ni crea crédito; muestra feedback y el botón manual sigue habilitado", async () => {
     mocks.completarVenta.mockResolvedValue({ ok: false, error: "crédito rechazado en la prueba" });
     await renderizarCheckout();
 
-    await presionarEnter(dialogo());
     const input = inputEfectivo();
     expect(input.value).toBe("236.00");
     await escribir(input, "1.00");
@@ -292,7 +339,6 @@ describe("integración real del checkout con Enter", () => {
     });
     await renderizarCheckout(onImprimirDirecta);
 
-    await presionarEnter(dialogo());
     await presionarEnter(inputEfectivo());
     await esperarCiclo();
 
@@ -339,7 +385,6 @@ describe("integración real del checkout con Enter", () => {
     });
     await renderizarCheckout(onImprimirDirecta);
 
-    await presionarEnter(dialogo());
     await presionarEnter(inputEfectivo());
     await esperarCiclo();
     expect(document.body.textContent).toContain("B0200000007");
@@ -353,7 +398,6 @@ describe("integración real del checkout con Enter", () => {
     await act(async () => botonReabrir.click());
     await esperarCiclo();
 
-    await presionarEnter(dialogo());
     await presionarEnter(inputEfectivo());
     await esperarCiclo();
     expect(document.body.textContent).toContain("B0200000008");

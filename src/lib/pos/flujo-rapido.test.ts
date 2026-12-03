@@ -16,14 +16,15 @@ import {
   resolverEnterCatalogoPOS,
   resolverEnterCheckoutPOS,
   resolverEnterScannerPOS,
+  vistaInicialCheckoutPOS,
 } from "./flujo-rapido";
 import { PLANTILLA_TICKET_DEFECTO, type VentaPOSResultado } from "./tipos";
 import { armarVentaLocalResultado } from "./venta-local";
 
 /**
- * Candados del flujo rápido de teclado del POS (Enter/F8/F9) y de la trayectoria
- * única de cobro. La máquina es pura: estos tests son la especificación exacta
- * de qué hace Enter en cada estado y qué copias envía cada flujo.
+ * Candados del flujo rápido de teclado del POS (scanner/+/F8/F9) y de la
+ * trayectoria única de cobro. La máquina es pura: estos tests son la
+ * especificación exacta de qué hace cada tecla en cada estado y qué copias envía cada flujo.
  */
 
 // ---------------------------------------------------------------------------
@@ -102,6 +103,20 @@ describe("máquina de aceptar catálogo con la tecla más", () => {
     expect(
       resolverAceptarCatalogoPOS({ texto: "xyz no existe", cantidadResultados: 0, resaltado: -1, puedeCobrar: true }),
     ).toEqual({ tipo: "ignorar" });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Vista inicial del checkout según su origen
+// ---------------------------------------------------------------------------
+
+describe("vista inicial del checkout por origen", () => {
+  it("el flujo rápido de la tecla más entra directo al detalle de efectivo", () => {
+    expect(vistaInicialCheckoutPOS("rapido")).toBe("detalle");
+  });
+
+  it("F8 o el clic manual conservan la pantalla de métodos", () => {
+    expect(vistaInicialCheckoutPOS("manual")).toBe("metodos");
   });
 });
 

@@ -21,9 +21,9 @@ import { armarVentaLocalResultado } from "./venta-local";
  *
  * La parte de entrada es una máquina explícita y pura: Enter queda reservado
  * para cerrar lecturas del scanner; la tecla «+» acepta el catálogo/código y,
- * solo con el buscador vacío, abre cobro. Dentro del cobro, Enter baja por
- * métodos → efectivo → cobrar → nueva venta. Nada aquí imprime ni navega: los
- * componentes ejecutan la acción decidida.
+ * solo con el buscador vacío, abre cobro directamente en efectivo. Dentro del
+ * cobro, Enter y «+» bajan por métodos → efectivo → cobrar → nueva venta.
+ * Nada aquí imprime ni navega: los componentes ejecutan la acción decidida.
  */
 
 export type AccionCatalogoPOS =
@@ -236,6 +236,10 @@ export function esPagoEfectivoExactoPOS(pagos: readonly PagoPOSArmado[], total: 
 }
 
 export type OrigenCheckoutPOS = "manual" | "rapido";
+
+export function vistaInicialCheckoutPOS(origen: OrigenCheckoutPOS): VistaCheckoutRapidoPOS {
+  return origen === "rapido" ? "detalle" : "metodos";
+}
 
 /** F8/clic manual nunca autoimprime; solo el flujo iniciado con «+» imprime una copia si quedó exacto. */
 export function copiasImpresionCheckoutPOS(

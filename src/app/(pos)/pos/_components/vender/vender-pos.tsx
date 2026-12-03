@@ -1349,6 +1349,7 @@ export function VenderPos({
       <BarraInferiorPos turno={turnoActual} onAbrirTurno={() => setAbrirTurnoAbierto(true)} />
 
       <CheckoutPos
+        key={`${checkoutAbierto ? "abierto" : "cerrado"}-${origenCheckout}`}
         abierto={checkoutAbierto}
         onCerrar={() => {
           setCheckoutAbierto(false);
