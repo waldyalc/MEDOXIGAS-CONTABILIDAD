@@ -120,6 +120,7 @@ const IDS = {
   numeracion: "44444444-4444-4444-8444-444444444444",
   caja: "77777777-7777-4777-8777-777777777777",
   factura: "99999999-9999-4999-8999-999999999999",
+  facturaB: "88888888-8888-4888-8888-888888888888",
 };
 
 const NUMERACION = {
@@ -138,32 +139,37 @@ type ImprimirDirecta = (venta: VentaPOSResultado, copias: CopiasImpresionDirecta
 function CheckoutHarness({ onImprimirDirecta }: { onImprimirDirecta?: ImprimirDirecta }) {
   const [abierto, setAbierto] = useState(true);
   return (
-    <CheckoutPos
-      abierto={abierto}
-      onCerrar={() => setAbierto(false)}
-      terminal={{
-        id: IDS.terminal,
-        nombre: "Caja 1",
-        contacto_defecto_id: IDS.consumidorFinal,
-        cuenta_efectivo_id: IDS.caja,
-        cuenta_tarjeta_debito_id: null,
-        cuenta_tarjeta_credito_id: null,
-        cuenta_transferencia_id: null,
-      }}
-      turno={{ id: IDS.turno, numero: 4 }}
-      empresa={null}
-      numeraciones={[NUMERACION]}
-      cuentas={[{ id: IDS.caja, nombre: "Caja general" }]}
-      contactos={[
-        { id: IDS.consumidorFinal, nombre: "CONSUMIDOR FINAL", rnc_cedula: null },
-        { id: IDS.cliente, nombre: "CLIENTE PRUEBA", rnc_cedula: null },
-      ]}
-      consumidorFinalId={IDS.consumidorFinal}
-      plantillaTicket={PLANTILLA_TICKET_DEFECTO}
-      onVerHistorial={() => undefined}
-      origenApertura="enter"
-      onImprimirDirecta={onImprimirDirecta}
-    />
+    <>
+      <button type="button" onClick={() => setAbierto(true)}>
+        Reabrir cobro
+      </button>
+      <CheckoutPos
+        abierto={abierto}
+        onCerrar={() => setAbierto(false)}
+        terminal={{
+          id: IDS.terminal,
+          nombre: "Caja 1",
+          contacto_defecto_id: IDS.consumidorFinal,
+          cuenta_efectivo_id: IDS.caja,
+          cuenta_tarjeta_debito_id: null,
+          cuenta_tarjeta_credito_id: null,
+          cuenta_transferencia_id: null,
+        }}
+        turno={{ id: IDS.turno, numero: 4 }}
+        empresa={null}
+        numeraciones={[NUMERACION]}
+        cuentas={[{ id: IDS.caja, nombre: "Caja general" }]}
+        contactos={[
+          { id: IDS.consumidorFinal, nombre: "CONSUMIDOR FINAL", rnc_cedula: null },
+          { id: IDS.cliente, nombre: "CLIENTE PRUEBA", rnc_cedula: null },
+        ]}
+        consumidorFinalId={IDS.consumidorFinal}
+        plantillaTicket={PLANTILLA_TICKET_DEFECTO}
+        onVerHistorial={() => undefined}
+        origenApertura="enter"
+        onImprimirDirecta={onImprimirDirecta}
+      />
+    </>
   );
 }
 
@@ -310,5 +316,72 @@ describe("integración real del checkout con Enter", () => {
         description: expect.stringContaining("Reimprime el ticket desde el Historial."),
       }),
     );
+  });
+
+  it("un fallo tardío de la venta A no aparece inline en la confirmación de la venta B", async () => {
+    const impresionA = diferida<ResultadoImpresionDirecta>();
+    const impresionB = diferida<ResultadoImpresionDirecta>();
+    let trabajo = 0;
+    const onImprimirDirecta = vi.fn<ImprimirDirecta>(() => {
+      trabajo += 1;
+      return (trabajo === 1 ? impresionA : impresionB).promise;
+    });
+    let ventasEncoladas = 0;
+    mocks.offline.encolar.mockImplementation(async (_tipo?: string, _payload?: unknown, snapshot?: unknown) => {
+      ventasEncoladas += 1;
+      if (typeof snapshot === "function") {
+        (snapshot as (contexto: { uuid: string; folio: string }) => Record<string, unknown>)({
+          uuid: ventasEncoladas === 1 ? IDS.factura : IDS.facturaB,
+          folio: ventasEncoladas === 1 ? "B0200000007" : "B0200000008",
+        });
+      }
+      return {};
+    });
+    await renderizarCheckout(onImprimirDirecta);
+
+    await presionarEnter(dialogo());
+    await presionarEnter(inputEfectivo());
+    await esperarCiclo();
+    expect(document.body.textContent).toContain("B0200000007");
+
+    await presionarEnter(dialogo());
+    await esperarCiclo();
+    const botonReabrir = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(
+      (boton) => boton.textContent?.trim() === "Reabrir cobro",
+    );
+    if (!botonReabrir) throw new Error("no se renderizó el control para reabrir el cobro");
+    await act(async () => botonReabrir.click());
+    await esperarCiclo();
+
+    await presionarEnter(dialogo());
+    await presionarEnter(inputEfectivo());
+    await esperarCiclo();
+    expect(document.body.textContent).toContain("B0200000008");
+    expect(onImprimirDirecta).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      impresionA.resolver({ estado: "no-disponible", motivo: "QZ Tray no responde en esta PC." });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(
+      document.body.textContent,
+      "el fallo tardío de la venta A no contamina la confirmación de la venta B",
+    ).not.toContain("Usa «Imprimir ticket».");
+    expect(mocks.toastAdd).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "warning",
+        title: "La venta se guardó, pero la impresión automática no se envió.",
+      }),
+    );
+
+    await act(async () => {
+      impresionB.resolver({ estado: "no-disponible", motivo: "QZ Tray no responde en esta PC." });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(
+      document.body.textContent,
+      "el fallo de la venta B sí sigue apareciendo en su propia confirmación",
+    ).toContain("Usa «Imprimir ticket».");
   });
 });

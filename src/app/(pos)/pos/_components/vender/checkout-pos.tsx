@@ -179,8 +179,8 @@ export function CheckoutPos({
   /** Motivo por el que la venta definitivamente no se guardó; abre «Venta pendiente de guardar». */
   const [pendiente, setPendiente] = useState<string | null>(null);
   const [imprimiendoSoporte, setImprimiendoSoporte] = useState(false);
-  /** Fallo de la copia directa del flujo Enter: se muestra en la confirmación junto a «Imprimir ticket». */
-  const [falloImpresionDirecta, setFalloImpresionDirecta] = useState<string | null>(null);
+  /** Fallo de la copia directa ligado a la venta que lo originó: nunca contamina la confirmación de otra venta. */
+  const [falloImpresionDirecta, setFalloImpresionDirecta] = useState<{ ventaId: string; motivo: string } | null>(null);
   /** Aviso de la trayectoria Enter: un faltante en efectivo nunca se convierte en crédito por una tecla. */
   const [avisoEfectivoInsuficiente, setAvisoEfectivoInsuficiente] = useState(false);
 
@@ -466,10 +466,11 @@ export function CheckoutPos({
       // conserva aunque el cajero ya haya cerrado con «Nueva venta».
       const copias = copiasImpresionCheckoutPOS(origenApertura, resultado.pagos, totalCobrado);
       if (copias !== null && onImprimirDirecta) {
+        const ventaId = resultado.venta.factura.id;
         void onImprimirDirecta(resultado.venta, copias).then((resultadoImpresion) => {
           const motivo = motivoFallbackImpresionDirecta(resultadoImpresion);
           if (!motivo) return;
-          setFalloImpresionDirecta(motivo);
+          setFalloImpresionDirecta({ ventaId, motivo });
           toast.add({
             type: "warning",
             title: "La venta se guardó, pero la impresión automática no se envió.",
@@ -588,7 +589,9 @@ export function CheckoutPos({
               <ConfirmacionVenta
                 venta={venta}
                 plantillaTicket={plantillaTicket}
-                falloImpresionDirecta={falloImpresionDirecta}
+                falloImpresionDirecta={
+                  falloImpresionDirecta?.ventaId === venta.factura.id ? falloImpresionDirecta.motivo : null
+                }
                 onNuevaVenta={onCerrar}
                 onVerHistorial={onVerHistorial}
                 onCerrar={onCerrar}
