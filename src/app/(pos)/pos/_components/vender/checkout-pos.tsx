@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useState } from "react";
 
 import { useRouter } from "next/navigation";
 
@@ -53,10 +53,18 @@ import {
   sumarMontos,
 } from "@/lib/pos/calculo";
 import { esConsumidorFinalPOS } from "@/lib/pos/consumidor-final";
-import { esquemaVenta, MAXIMO_PAGOS_VENTA, mensajeValidacion } from "@/lib/pos/esquemas";
-import { armarTicketPrefactura, type EntradaTicketOffline } from "@/lib/pos/impresion";
+import { MAXIMO_PAGOS_VENTA } from "@/lib/pos/esquemas";
+import {
+  copiasImpresionCheckoutPOS,
+  ejecutarCobroPOS,
+  esObjetoBloqueadoParaEnterPOS,
+  motivoFallbackImpresionDirecta,
+  type OrigenCheckoutPOS,
+  resolverEnterCheckoutPOS,
+} from "@/lib/pos/flujo-rapido";
+import { armarTicketPrefactura } from "@/lib/pos/impresion";
+import type { CopiasImpresionDirecta, ResultadoImpresionDirecta } from "@/lib/pos/impresion-directa";
 import type { LineaVenta, MetodoPOS, PlantillaTicket, VentaPOSResultado } from "@/lib/pos/tipos";
-import { armarVentaLocalResultado } from "@/lib/pos/venta-local";
 
 import { useCarritoPOS } from "../carrito-pos-provider";
 import { capitalizar, formatoMonedaPOS, hoyRD, textoAMonto } from "../formato-pos";
@@ -120,6 +128,8 @@ export function CheckoutPos({
   consumidorFinalId,
   plantillaTicket,
   onVerHistorial,
+  origenApertura = "manual",
+  onImprimirDirecta,
 }: {
   abierto: boolean;
   onCerrar: () => void;
@@ -140,6 +150,14 @@ export function CheckoutPos({
   consumidorFinalId: string | null;
   plantillaTicket: PlantillaTicket;
   onVerHistorial: (ncf: string | null) => void;
+  /**
+   * Cómo se abrió el cobro: F8/clic es manual y nunca autoimprime; Enter en el
+   * buscador vacío es el flujo rápido y una venta en efectivo exacto envía 1
+   * copia directa por QZ al guardarse.
+   */
+  origenApertura?: OrigenCheckoutPOS;
+  /** Host persistente del POS: resuelve cuando QZ termina de encolar el trabajo. */
+  onImprimirDirecta?: (venta: VentaPOSResultado, copias: CopiasImpresionDirecta) => Promise<ResultadoImpresionDirecta>;
 }) {
   const router = useRouter();
   const carrito = useCarritoPOS();
@@ -161,6 +179,8 @@ export function CheckoutPos({
   /** Motivo por el que la venta definitivamente no se guardó; abre «Venta pendiente de guardar». */
   const [pendiente, setPendiente] = useState<string | null>(null);
   const [imprimiendoSoporte, setImprimiendoSoporte] = useState(false);
+  /** Fallo de la copia directa del flujo Enter: se muestra en la confirmación junto a «Imprimir ticket». */
+  const [falloImpresionDirecta, setFalloImpresionDirecta] = useState<string | null>(null);
 
   const total = totales.total;
   const cotizacion = activa.cotizacion;
@@ -210,6 +230,7 @@ export function CheckoutPos({
     setVenta(null);
     setPendiente(null);
     setImprimiendoSoporte(false);
+    setFalloImpresionDirecta(null);
   }, [abierto, bancoPreseleccionado]);
 
   useEffect(() => {
@@ -367,22 +388,13 @@ export function CheckoutPos({
     return [{ metodo: "transferencia", monto: aplicadoOtro, cuenta_id: bancoTransferenciaId }];
   }
 
-  function lineasPayload() {
-    return activa.lineas.map((linea) => ({
-      producto_id: linea.productoId,
-      descripcion: linea.descripcion,
-      cantidad: linea.cantidad,
-      unidad_id: linea.unidadId,
-      // Sin precio manual el servidor lo resuelve con `_precio_lista` al
-      // cobrar: el catálogo paginado (o una lista que acaban de cambiar)
-      // nunca cobra un precio viejo.
-      precio: linea.precioManual ? linea.precio : undefined,
-      descuento_pct: linea.descuentoPct,
-      itbis_tasa: linea.itbisTasa,
-      impuesto_id: linea.impuestoId,
-    }));
-  }
-
+  /**
+   * Cobra por la trayectoria única de `ejecutarCobroPOS` (la misma que usa el
+   * atajo F9): contado sin cotización va local-first con NCF consecutivo local
+   * (Opción A, decisión de Waldy 24-11-2026) y crédito/cotización exigen
+   * conexión. Aquí solo quedan los estados de la UI y la copia directa del
+   * flujo rápido.
+   */
   async function cobrar() {
     if (ctaDeshabilitado) return;
     if (porCobrarVisible && esConsumidorFinal) {
@@ -396,159 +408,57 @@ export function CheckoutPos({
     setPendiente(null);
 
     const pagos = armarPagos();
-    const recibidoLocal = sumarMontos(pagos.map((pago) => pago.monto_recibido ?? pago.monto));
-    const hoy = hoyRD();
-    const entrada = {
-      terminal_id: terminal.id,
-      contacto_defecto_id: cotizacion ? null : (consumidorFinalId ?? terminal.contacto_defecto_id),
-      contacto_id: cotizacion ? null : activa.contactoId || null,
-      lista_precio_id: cotizacion ? null : activa.listaPrecioId || null,
-      numeracion_id: activa.numeracionId || null,
-      vendedor_id: null,
-      ...(notas.trim() ? { notas: notas.trim() } : {}),
-      fecha: hoy,
-      ...(cotizacion ? { cotizacion_id: cotizacion.id } : { lineas: lineasPayload() }),
-      pagos,
-    };
+    const totalCobrado = total;
 
-    // Decisión de Waldy (24-11-2026):
-    // - Ventas de contado normales (Efectivo, Tarjeta, Transferencia, Combinado):
-    //   local-first puro (Opción A) — guarda primero en IndexedDB con el NCF
-    //   consecutivo local, abre «¡Venta completada!» al instante y sube en
-    //   segundo plano con `client_uuid` idempotente (nunca espera ni falla si el
-    //   internet tambalea).
-    // - Ventas a crédito y conversión de cotizaciones: requieren conexión real
-    //   para validar el límite de crédito / evitar facturar dos veces.
-    const requiereConexion = cotizacion !== null || porCobrarVisible;
-    let envioRemoto = false;
     try {
-      if (!requiereConexion) {
-        if (!turno) {
-          setError("Abre un turno antes de registrar una venta.");
-          return;
-        }
-        const cliente = contactos.find((contacto) => contacto.id === activa.contactoId);
-        if (!cliente) {
-          setError("El cliente no está disponible en la caché. Selecciona uno cargado antes de cobrar.");
-          return;
-        }
-        const numeracion = numeraciones.find((candidata) => candidata.id === activa.numeracionId);
-        if (!numeracion) {
-          setError("Selecciona una numeración válida antes de cobrar.");
-          return;
-        }
-        const validada = esquemaVenta.safeParse(entrada);
-        if (!validada.success) {
-          setError(mensajeValidacion(validada.error));
-          return;
-        }
-        const creadoEn = new Date().toISOString();
-        const lineasLocales: LineaVenta[] = activa.lineas.map((linea) => ({
-          id: linea.id,
-          producto_id: linea.productoId,
-          producto_nombre: linea.descripcion,
-          referencia: linea.referencia,
-          descripcion: linea.descripcion,
-          cantidad: linea.cantidad,
-          unidad_id: linea.unidadId,
-          unidad_nombre: linea.unidadNombre,
-          factor_base: linea.factorBase,
-          precio: linea.precio,
-          descuento_pct: linea.descuentoPct,
-          itbis_tasa: linea.itbisTasa,
-          impuesto_id: linea.impuestoId,
-          ...calcularLineaPOS({
-            cantidad: linea.cantidad,
-            precio: linea.precio,
-            descuento_pct: linea.descuentoPct,
-            itbis_tasa: linea.itbisTasa,
-          }),
-        }));
-        const detalle: Omit<EntradaTicketOffline, "folio"> = {
-          empresa,
-          cliente,
-          plantilla: plantillaTicket,
-          fecha: creadoEn,
-          ...totales,
-          recibido: recibidoLocal,
-          cambio: centavosATexto(Math.max(0, centavos(recibidoLocal) - centavos(total))),
-          lineas: lineasLocales,
-        };
-        let ventaLocalCreada: VentaPOSResultado | null = null;
-        await offline.encolar(
-          "venta",
-          validada.data,
-          ({ uuid, folio }) => {
-            const ventaLocal = armarVentaLocalResultado({
-              id: uuid,
-              ncf: folio,
-              numeracion,
-              fecha: hoy,
-              creadoEn,
-              terminal: { ...terminal, plantilla_ticket: plantillaTicket },
-              turno,
-              empresa,
-              cliente,
-              vendedor: null,
-              cuentas,
-              lineas: lineasLocales,
-              pagos,
-              totales,
-              notas: notas.trim() || null,
-            });
-            ventaLocalCreada = ventaLocal;
-            return {
-              pestana: { ...activa, vendedorId: "" },
-              venta: ventaLocal,
-              numeracion: { id: numeracion.id, prefijo: numeracion.prefijo },
-              ticket: detalle,
-            };
-          },
-          { numeracion, fecha: hoy },
-        );
-        if (ventaLocalCreada) {
-          setVenta(ventaLocalCreada);
-          carrito.reiniciarTrasVenta();
-          toast.add({ type: "success", title: "Venta registrada." });
-        }
+      const resultado = await ejecutarCobroPOS({
+        terminal: { ...terminal, plantilla_ticket: plantillaTicket },
+        turno,
+        empresa,
+        numeraciones,
+        cuentas,
+        contactos,
+        consumidorFinalId,
+        activa,
+        totales,
+        pagos,
+        notas,
+        fecha: hoyRD(),
+        enLinea: navigator.onLine,
+        estadoConexion: offline.estado,
+        encolar: offline.encolar,
+        completarVenta,
+      });
+
+      if (resultado.tipo === "error") {
+        setError(resultado.mensaje);
+        return;
+      }
+      if (resultado.tipo === "pendiente") {
+        setPendiente(capitalizar(resultado.mensaje));
+        return;
+      }
+      if (resultado.tipo === "perdido") {
+        // Timeout, caída de red o respuesta irreconocible tras un posible commit
+        // en servidor: resultado incierto, exigir revisar Historial.
+        setPerdido(true);
         return;
       }
 
-      if (!navigator.onLine || offline.estado === "offline") {
-        setError(
-          cotizacion
-            ? "Conéctate para convertir una cotización y evitar facturarla dos veces."
-            : "Conéctate para verificar el crédito del cliente antes de vender a crédito.",
-        );
-        return;
-      }
-
-      envioRemoto = true;
-      const resultado = await completarVenta(entrada);
-      if (!resultado.ok) {
-        // Si la respuesta falla al parsear tras un posible commit en servidor,
-        // es resultado incierto: exigir revisar Historial para evitar doble cobro.
-        if (resultado.error.toLowerCase().includes("formato esperado")) {
-          setPerdido(true);
-          return;
-        }
-        setPendiente(capitalizar(resultado.error));
-        return;
-      }
-      setVenta(resultado.data);
+      setVenta(resultado.venta);
       carrito.reiniciarTrasVenta();
       toast.add({ type: "success", title: "Venta registrada." });
-      router.refresh();
-    } catch (causa) {
-      if (!envioRemoto) {
-        setError(
-          causa instanceof Error
-            ? causa.message
-            : "No se pudo guardar la venta en este dispositivo. Revisa el almacenamiento del navegador.",
-        );
-      } else {
-        // Timeout o caída de red en envío online (crédito/cotización): resultado incierto.
-        setPerdido(true);
+      if (resultado.origen === "servidor") router.refresh();
+
+      // Flujo rápido Enter: efectivo exacto envía 1 copia directa por QZ. F8 y
+      // el clic manual nunca autoimprimen. Si QZ falla la venta ya quedó
+      // guardada y la confirmación muestra el fallback junto a «Imprimir ticket».
+      const copias = copiasImpresionCheckoutPOS(origenApertura, resultado.pagos, totalCobrado);
+      if (copias !== null && onImprimirDirecta) {
+        void onImprimirDirecta(resultado.venta, copias).then((resultadoImpresion) => {
+          const motivo = motivoFallbackImpresionDirecta(resultadoImpresion);
+          if (motivo) setFalloImpresionDirecta(motivo);
+        });
       }
     } finally {
       setEnviando(false);
@@ -561,6 +471,40 @@ export function CheckoutPos({
     // y la venta no se registra. Mientras se envía la venta no se puede cerrar.
     if (enviando) return;
     onCerrar();
+  }
+
+  /**
+   * Máquina de Enter del flujo rápido (`resolverEnterCheckoutPOS`):
+   * métodos → elige efectivo, efectivo → cobra, confirmación → nueva venta.
+   * Vive en el contenido del diálogo, así las teclas de otros modales o del
+   * catálogo nunca la disparan; selects, textarea y «Cancelar»/la X conservan
+   * su comportamiento nativo (`esObjetoBloqueadoParaEnterPOS`).
+   */
+  function alTeclearEnter(evento: KeyboardEvent) {
+    if (evento.key !== "Enter") return;
+    // «Venta pendiente de guardar» no es parte de la máquina: sus botones mandan.
+    if (pendiente !== null) return;
+    if (esObjetoBloqueadoParaEnterPOS(evento.target, { permitirBotones: true, permitirInputCobro: true })) return;
+
+    const accion = resolverEnterCheckoutPOS({
+      ventaRegistrada: venta !== null,
+      enviando,
+      vista,
+      modo,
+      ctaDeshabilitado,
+    });
+    if (accion.tipo === "ignorar") return;
+
+    evento.preventDefault();
+    if (accion.tipo === "nueva-venta") {
+      onCerrar();
+      return;
+    }
+    if (accion.tipo === "elegir-efectivo") {
+      elegirMetodo("efectivo");
+      return;
+    }
+    void cobrar();
   }
 
   const camposCobro = <CamposCobro notas={notas} onNotas={setNotas} />;
@@ -614,7 +558,7 @@ export function CheckoutPos({
   return (
     <>
       <Dialog open={abierto} onOpenChange={cerrar}>
-        <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-[640px]">
+        <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-[640px]" onKeyDown={alTeclearEnter}>
           {venta ? (
             <>
               <DialogTitle className="sr-only">Venta registrada</DialogTitle>
@@ -622,6 +566,7 @@ export function CheckoutPos({
               <ConfirmacionVenta
                 venta={venta}
                 plantillaTicket={plantillaTicket}
+                falloImpresionDirecta={falloImpresionDirecta}
                 onNuevaVenta={onCerrar}
                 onVerHistorial={onVerHistorial}
                 onCerrar={onCerrar}
@@ -776,7 +721,12 @@ export function CheckoutPos({
                     />
                   </div>
                   <DialogFooter className="-mx-4 mt-2 -mb-4 flex-row justify-end gap-2 rounded-b-xl border-0 bg-transparent p-4">
-                    <Button variant="outline" className="h-10 rounded-[8px] px-5 text-sm" onClick={() => cerrar(false)}>
+                    <Button
+                      variant="outline"
+                      className="h-10 rounded-[8px] px-5 text-sm"
+                      data-pos-enter-ignore
+                      onClick={() => cerrar(false)}
+                    >
                       Cancelar
                     </Button>
                   </DialogFooter>
@@ -794,6 +744,7 @@ export function CheckoutPos({
                             </InputGroupAddon>
                             <InputGroupInput
                               id="efectivo-recibido"
+                              data-pos-enter-cobrar
                               value={recibido}
                               inputMode="decimal"
                               onChange={(evento) => setRecibido(evento.target.value)}
@@ -1076,6 +1027,7 @@ export function CheckoutPos({
                     <Button
                       variant="outline"
                       className="h-10 rounded-[8px] px-5 text-sm"
+                      data-pos-enter-ignore
                       disabled={enviando}
                       onClick={() => cerrar(false)}
                     >
