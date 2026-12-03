@@ -97,7 +97,7 @@ async function renovarSesion(page: Page, base: string): Promise<void> {
   await page.goto(`${base}/login`, { waitUntil: "domcontentloaded", timeout: 60_000 });
   await page.getByLabel("Correo").fill(user);
   await page.getByLabel("Contraseña").fill(pass);
-  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  await page.getByRole("button", { name: "Iniciar sesión", exact: true }).click();
   await page.waitForURL(/\/(dashboard|pos|unauthorized)/, { timeout: 60_000 });
   if (page.url().includes("/unauthorized")) {
     throw new Error("ZZTEST entró pero no tiene perfil (cae en /unauthorized).");

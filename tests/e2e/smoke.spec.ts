@@ -7,7 +7,7 @@ async function entrar(page: Page): Promise<void> {
   await page.goto("/login");
   await page.getByLabel("Correo").fill(email ?? "");
   await page.getByLabel("Contraseña").fill(password ?? "");
-  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  await page.getByRole("button", { name: "Iniciar sesión", exact: true }).click();
 }
 
 function escucharErrores(page: Page): string[] {
@@ -32,7 +32,7 @@ test("login con clave mala muestra error en español", async ({ page }) => {
   await page.goto("/login");
   await page.getByLabel("Correo").fill("nadie@example.com");
   await page.getByLabel("Contraseña").fill("clave-incorrecta");
-  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  await page.getByRole("button", { name: "Iniciar sesión", exact: true }).click();
   await expect(page.getByText("Correo o contraseña incorrectos")).toBeVisible();
   await expect(page).toHaveURL(/\/login/);
 });
