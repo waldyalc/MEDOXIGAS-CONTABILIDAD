@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { NextRequest } from "next/server";
 
-import { canonizarRutaReceptorEcf } from "./proxy";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { canonizarRutaReceptorEcf, updateSession } from "./proxy";
 
 describe("canonizarRutaReceptorEcf", () => {
   it("deja intactas las rutas canónicas en minúsculas", () => {
@@ -58,5 +60,36 @@ describe("canonizarRutaReceptorEcf", () => {
     expect(canonizarRutaReceptorEcf("/login")).toBeNull();
     expect(canonizarRutaReceptorEcf("/dashboard")).toBeNull();
     expect(canonizarRutaReceptorEcf("/api/ecf/131488791")).toBeNull();
+  });
+});
+
+describe("updateSession — compuertas públicas del carril QZ", () => {
+  let urlPrevia: string | undefined;
+  let keyPrevia: string | undefined;
+
+  beforeEach(() => {
+    urlPrevia = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    keyPrevia = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  });
+
+  afterEach(() => {
+    if (urlPrevia === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    else process.env.NEXT_PUBLIC_SUPABASE_URL = urlPrevia;
+    if (keyPrevia === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    else process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = keyPrevia;
+  });
+
+  it("deja pasar /api/qz/certificado sin sesión: el certificado es público por diseño de QZ", async () => {
+    const respuesta = await updateSession(new NextRequest("http://localhost/api/qz/certificado"));
+    expect(respuesta.status).toBe(200);
+    expect(respuesta.headers.get("location")).toBeNull();
+  });
+
+  it("sigue redirigiendo /api/qz/firmar al login sin sesión: firmar jamás es público", async () => {
+    const respuesta = await updateSession(new NextRequest("http://localhost/api/qz/firmar", { method: "POST" }));
+    expect(respuesta.status).toBe(307);
+    expect(respuesta.headers.get("location")).toContain("/login");
   });
 });

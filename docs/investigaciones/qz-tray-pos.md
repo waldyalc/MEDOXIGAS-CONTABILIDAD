@@ -2,12 +2,12 @@
 title: "QZ Tray POS — spike de impresión directa"
 created: 2026-12-02
 updated: 2026-12-03
-estado: "Spike implementado en cliente; impresión física silenciosa not measured"
+estado: "Firma autofirmada implementada en servidor y cliente; provisioning real de caja e impresión física silenciosa not measured"
 ---
 
 # QZ Tray POS — spike de impresión directa
 
-> **Alcance:** cliente de spike en `src/lib/pos/impresion-directa.ts` para que el POS pueda detectar QZ Tray y enviar el ticket ya renderizado como HTML/pixel. Este documento no contiene certificados, claves privadas ni secretos.
+> **Alcance:** cliente de impresión en `src/lib/pos/impresion-directa.ts` (HTML/pixel) más carril de firma digital server-side implementado el 03-12-2026 (sección 6). Este documento no contiene claves privadas ni secretos.
 
 ## 1. Decisión del spike
 
@@ -147,17 +147,43 @@ QZ renderiza el HTML en su WebKit embebido, fuera del DOM y CSS de la aplicació
 
 Esto es suficiente para validar el carril técnico, pero no garantiza paridad visual exacta con Chrome.
 
-## 6. Limitación de diálogos sin firma
+## 6. Firma digital implementada (03-12-2026)
 
-Sin certificado/firma, QZ Tray puede mostrar diálogos de seguridad o permiso al conectar o imprimir. Eso es comportamiento esperado de QZ y **no se intenta evitar**.
+**Hecho verificado contra la fuente de QZ Tray (`qzind/tray`):** para peticiones anónimas (sin firma), el «Remember this decision» del diálogo **no persiste a propósito** — QZ impide whitelistear certificados no confiables. El autor lo confirma: el único método para suprimir los diálogos es firmar las peticiones. Por eso se implementó la ruta autofirmada (gratis), aprobada por Waldy el 03-12-2026.
 
-Las opciones futuras son:
+### 6.1 Modelo de confianza verificado en el código fuente de QZ
 
-1. **Certificado premium de QZ:** requiere compra/aprobación explícita de Waldy.
-2. **Root propio provisionado:** requiere generar/provisionar una cadena de confianza en cada caja, documentar el procedimiento y obtener aprobación explícita de Waldy.
-3. **Operar con diálogos visibles:** aceptable para una prueba piloto controlada, pero no debe prometerse como impresión silenciosa.
+1. QZ carga como raíces confiables el root built-in de QZ Industries **más** cualquier `override.crt` colocado en el directorio de instalación (`C:\Program Files\QZ Tray\override.crt` en Windows) o lo indicado en la propiedad `authcert.override` (`Certificate.scanAdditionalCAs`, `qz/auth/Certificate.java`).
+2. Cada petición privilegiada debe llevar certificado + firma RSA-SHA512 válida dentro de la ventana de timestamp (`PrintSocketClient`): firma inválida/ausente = `UNSIGNED`; certificado + firma válidos = `TRUSTED`.
+3. `allowedFromDialog` solo omite el diálogo cuando el certificado ya está en la whitelist (`allowed.dat`) o muestra el diálogo en modo **confiable** (verde, con el nombre de la organización) donde «Remember this decision» sí funciona. Una vez recordado, cero diálogos para siempre en esa caja.
+4. Consecuencia práctica: con certificado autofirmado provisionado como `override.crt`, el flujo es **un solo clic recordado por caja** y luego impresión silenciosa permanente.
 
-No se implementó ningún bypass, endpoint de firma, certificado ni clave privada.
+### 6.2 Material criptográfico OXYMAT
+
+- Par de llaves RSA 2048 + certificado autofirmado x509 generado con `scripts/qz/generar-certificado-qz.sh` el 03-12-2026. Sujeto: `O=OXYMAT, SRL`, `CN=OXYMAT Ferreteria POS`. Válido hasta el **30-11-2036** (renovar antes; el candado `qz-firma.test.ts` exige vigencia hasta al menos 2035).
+- Fingerprint SHA-256 del certificado: `52:11:75:9D:FB:36:78:C2:30:6C:CB:33:05:E2:C9:CC:4F:60:89:D1:E7:71:0A:98:AC:58:80:28:DF:68:8E:83`.
+- **Llave privada (secreto):** vive en `/root/.qz-firma/private-key.pem` (chmod 600, fuera del repo) y codificada en base64 de una línea en la variable `QZ_PRIVATE_KEY_B64` de `.env.local` (preview VPS). Para producción (Vercel) hay que registrar la misma variable en el dashboard de Vercel al pasar a `main` — paso pendiente documentado, no olvidar.
+- **Certificado (público, no es secreto):** constante committed en `src/lib/pos/qz-certificado.ts` y copia servible en `public/qz-caja/override.crt`; el candado `qz-certificado.test.ts` obliga a que ambos sean el mismo PEM.
+
+### 6.3 Carril implementado
+
+1. `GET /api/qz/certificado` — público por diseño (exento del proxy de auth con candado en `proxy.test.ts`): sirve el PEM **solo si** el servidor tiene la llave configurada; si no, 404. Esta compuerta evita el escenario peor que anónimo: anunciar certificado sin poder firmar (QZ deshabilita hasta el botón Allow con firmas inválidas).
+2. `POST /api/qz/firmar` — exige sesión Supabase (401 sin ella), valida largo máximo y firma byte a byte el `toSign` del cliente QZ con RSA-SHA512, devolviendo base64 en texto plano. La llave jamás aparece en respuestas (candado incluido).
+3. Cliente (`impresion-directa.ts`): antes de abrir el websocket sondea `/api/qz/certificado`; si está disponible cablea `qz.security.setCertificatePromise` + `setSignatureAlgorithm("SHA512")` + `setSignaturePromise` contra `/api/qz/firmar`. Si el probe falla, sigue en modo anónimo con los diálogos visibles — la venta nunca se bloquea.
+4. Rotación de certificado invalida el provisioning de las cajas: solo con aviso a Waldy y re-provisioning.
+
+### 6.4 Provisioning de cada caja (procedimiento operativo)
+
+1. Tener QZ Tray instalado y corriendo (icono en la bandeja de Windows).
+2. Descargar en la caja, en la misma carpeta, los dos archivos públicos del ERP:
+   - `https://<host-del-pos>/qz-caja/override.crt`
+   - `https://<host-del-pos>/qz-caja/instalar-certificado-qz.bat`
+3. Clic derecho sobre `instalar-certificado-qz.bat` → **Ejecutar como administrador**. El script copia `override.crt` a `C:\Program Files\QZ Tray\override.crt` y reinicia QZ Tray.
+4. En Chrome/Edge, permitir «Apps en este dispositivo» / «Acceso a la red local» para el origen del POS si el navegador lo pide.
+5. Primera impresión: aparece el diálogo de QZ **a nombre de OXYMAT, SRL** (ya no «Untrusted website»). Marcar «Remember this decision» + **Allow**. Desde ahí: impresión silenciosa permanente en esa caja.
+6. Verificación operativa en el VPS: `node scripts/qz/verificar-firma-qz.mjs --http http://localhost:3010` comprueba llave↔certificado↔endpoint sin imprimir secretos.
+
+**Not measured:** el provisioning real en una caja Windows, la primera impresión confiable y la supresión permanente de diálogos se validan con Waldy en la caja física.
 
 ## 7. Riesgos de fidelidad del WebKit embebido
 
