@@ -465,4 +465,50 @@ describe("integración del scanner con el flujo rápido del POS", () => {
       vi.useRealTimers();
     }
   });
+
+  it("al desmontar con búsqueda pendiente cancela timeout y respuesta sin toast ni efectos tardíos", async () => {
+    const pendiente = diferida<{ ok: true; data: ProductoPOSCodigo }>();
+    mocks.buscarCodigoPOS.mockReturnValue(pendiente.promise);
+    await renderizarVender(20);
+    vi.useFakeTimers();
+
+    const erroresConsola: unknown[][] = [];
+    const espiaError = vi.spyOn(console, "error").mockImplementation((...args) => {
+      erroresConsola.push(args);
+    });
+
+    try {
+      const input = buscador();
+      await escribir(input, "7501000100");
+      await presionarEnter(input);
+      expect(mocks.buscarCodigoPOS).toHaveBeenCalledTimes(1);
+      expect(document.body.textContent).toContain("Buscando código…");
+
+      const montaje = raices.pop();
+      if (!montaje) throw new Error("no quedó registrada la raíz del POS de prueba");
+      await act(async () => montaje.root.unmount());
+      montaje.contenedor.remove();
+
+      expect(document.body.textContent).not.toContain("Buscando código…");
+      expect(vi.getTimerCount(), "el timeout de la búsqueda y los timers de la UI quedan limpiados").toBe(0);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(50);
+      });
+      expect(mocks.toastAdd, "el timeout cancelado no puede disparar un toast fuera del POS").not.toHaveBeenCalled();
+
+      await act(async () => {
+        pendiente.resolver({ ok: true, data: PRODUCTO_CODIGO });
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(
+        mocks.carrito.agregarProducto,
+        "la respuesta tardía de la Server Action queda invalidada tras el desmontaje",
+      ).not.toHaveBeenCalled();
+      expect(erroresConsola, "ningún setState tardío puede emitir warning tras el desmontaje").toEqual([]);
+    } finally {
+      espiaError.mockRestore();
+      vi.useRealTimers();
+    }
+  });
 });

@@ -292,6 +292,8 @@ export function VenderPos({
   const buscandoCodigoRef = useRef(false);
   /** Generación de la consulta de código: una búsqueda nueva cancela cualquier respuesta anterior. */
   const solicitudCodigoRef = useRef(0);
+  /** Controla la espera local del timeout; abortarla limpia el temporizador aunque la Server Action siga viva. */
+  const controladorConsultaCodigoRef = useRef<AbortController | null>(null);
 
   // Los contactos del servidor mandan; lo creado en este dispositivo y aún
   // sin refrescar se conserva.
@@ -641,13 +643,23 @@ export function VenderPos({
     setBuscandoCodigo(activa);
   }, []);
 
+  /**
+   * Invalidación síncrona segura incluso durante el desmontaje: no toca estado,
+   * solo sube la generación, apaga el candado y limpia el timeout pendiente.
+   */
+  const invalidarConsultaCodigo = useCallback(() => {
+    solicitudCodigoRef.current += 1;
+    buscandoCodigoRef.current = false;
+    controladorConsultaCodigoRef.current?.abort();
+    controladorConsultaCodigoRef.current = null;
+  }, []);
+
   /** Toda consulta nueva invalida la anterior: jamás se aplican dos respuestas de scanner fuera de orden. */
   const prepararConsultaCodigo = useCallback(() => {
-    const numero = solicitudCodigoRef.current + 1;
-    solicitudCodigoRef.current = numero;
+    invalidarConsultaCodigo();
     marcarConsultaCodigo(false);
-    return numero;
-  }, [marcarConsultaCodigo]);
+    return solicitudCodigoRef.current;
+  }, [invalidarConsultaCodigo, marcarConsultaCodigo]);
 
   const terminarConsultaCodigo = useCallback(
     (numero: number) => {
@@ -657,9 +669,15 @@ export function VenderPos({
   );
 
   const cancelarConsultaCodigo = useCallback(() => {
-    solicitudCodigoRef.current += 1;
+    invalidarConsultaCodigo();
     marcarConsultaCodigo(false);
-  }, [marcarConsultaCodigo]);
+  }, [invalidarConsultaCodigo, marcarConsultaCodigo]);
+
+  // Si el cajero sale del POS con una consulta viva, el desmontaje invalida la
+  // generación y aborta la espera local: no quedan toast, foco ni setState tardíos.
+  useEffect(() => {
+    return () => invalidarConsultaCodigo();
+  }, [invalidarConsultaCodigo]);
 
   // Defensa en profundidad: si cualquier modal o F9 llega a abrirse mientras
   // una consulta remota sigue viva, esa respuesta queda cancelada y no puede
@@ -686,6 +704,8 @@ export function VenderPos({
         return;
       }
 
+      const controlador = new AbortController();
+      controladorConsultaCodigoRef.current = controlador;
       marcarConsultaCodigo(true);
       try {
         const respuesta = await conTimeoutConsultaPOS(
@@ -695,7 +715,10 @@ export function VenderPos({
             ...(listaPrecioId ? { lista_precio_id: listaPrecioId } : {}),
           }),
           timeoutBusquedaCodigoMs,
+          controlador.signal,
         );
+
+        if (respuesta.tipo === "cancelada") return;
 
         if (respuesta.tipo === "timeout") {
           if (solicitudCodigoRef.current === numero) {
@@ -740,6 +763,7 @@ export function VenderPos({
           setAnuncio("No se pudo leer el código de barra. Inténtalo de nuevo.");
         }
       } finally {
+        if (controladorConsultaCodigoRef.current === controlador) controladorConsultaCodigoRef.current = null;
         terminarConsultaCodigo(numero);
       }
     },

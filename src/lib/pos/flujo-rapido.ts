@@ -157,19 +157,46 @@ export function resolverEnterScannerPOS(buffer: string): ResultadoEnterScannerPO
  */
 export const TIMEOUT_BUSQUEDA_CODIGO_POS_MS = 8_000;
 
-export type ResultadoConsultaTimeoutPOS<T> = { tipo: "respuesta"; valor: T } | { tipo: "timeout" };
+export type ResultadoConsultaTimeoutPOS<T> =
+  | { tipo: "respuesta"; valor: T }
+  | { tipo: "timeout" }
+  | { tipo: "cancelada" };
 
-/** Carrera con timeout que mantiene manejada una eventual excepción tardía de la promesa original. */
-export function conTimeoutConsultaPOS<T>(promesa: PromiseLike<T>, ms: number): Promise<ResultadoConsultaTimeoutPOS<T>> {
+/**
+ * Carrera con timeout que mantiene manejada una eventual excepción tardía de la
+ * promesa original. La señal cancela la espera local y limpia el temporizador;
+ * no cancela la Server Action ya enviada (su respuesta tardía se descarta).
+ */
+export function conTimeoutConsultaPOS<T>(
+  promesa: PromiseLike<T>,
+  ms: number,
+  senal?: AbortSignal,
+): Promise<ResultadoConsultaTimeoutPOS<T>> {
   return new Promise((resolve, reject) => {
-    const temporizador = setTimeout(() => resolve({ tipo: "timeout" }), ms);
+    let terminado = false;
+
+    const limpiar = () => {
+      clearTimeout(temporizador);
+      senal?.removeEventListener("abort", alCancelar);
+    };
+    const terminar = (resultado: ResultadoConsultaTimeoutPOS<T>) => {
+      if (terminado) return;
+      terminado = true;
+      limpiar();
+      resolve(resultado);
+    };
+    const alCancelar = () => terminar({ tipo: "cancelada" });
+    const temporizador = setTimeout(() => terminar({ tipo: "timeout" }), ms);
+
+    if (senal?.aborted) alCancelar();
+    else senal?.addEventListener("abort", alCancelar, { once: true });
+
     Promise.resolve(promesa).then(
-      (valor) => {
-        clearTimeout(temporizador);
-        resolve({ tipo: "respuesta", valor });
-      },
+      (valor) => terminar({ tipo: "respuesta", valor }),
       (error) => {
-        clearTimeout(temporizador);
+        if (terminado) return;
+        terminado = true;
+        limpiar();
         reject(error);
       },
     );

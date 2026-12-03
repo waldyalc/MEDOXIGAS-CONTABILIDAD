@@ -71,6 +71,14 @@ describe("cableado del flujo rápido de teclado POS", () => {
     expect(vender).toContain("conTimeoutConsultaPOS(");
     expect(vender).toContain("cancelarConsultaCodigo();");
     expect(vender).toContain("terminarConsultaCodigo(numero);");
+    expect(vender, "el desmontaje invalida la generación sin hacer setState").toContain(
+      "return () => invalidarConsultaCodigo();",
+    );
+    expect(vender, "la invalidación aborta la espera local y limpia el timeout").toContain(
+      "controladorConsultaCodigoRef.current?.abort();",
+    );
+    expect(flujo, "la carrera acepta la señal de cancelación").toContain("senal?: AbortSignal");
+    expect(flujo, "la cancelación resuelve un estado explícito").toContain('terminar({ tipo: "cancelada" })');
     expect(vender).toContain("Buscando código…");
     expect(vender).toContain("La búsqueda del código tardó demasiado.");
   });

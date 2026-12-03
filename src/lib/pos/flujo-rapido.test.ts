@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { PagoPOSArmado } from "./calculo";
 import {
+  conTimeoutConsultaPOS,
   copiasImpresionCheckoutPOS,
   type EjecutarCobroPOSInput,
   ejecutarCobroPOS,
@@ -154,6 +155,32 @@ describe("Enter del scanner", () => {
   it("buffer vacío o de un carácter no es código ni abre checkout", () => {
     expect(resolverEnterScannerPOS("")).toEqual({ tipo: "sin-codigo" });
     expect(resolverEnterScannerPOS("7")).toEqual({ tipo: "sin-codigo" });
+  });
+});
+
+describe("timeout cancelable de la consulta de código", () => {
+  it("al abortar limpia el temporizador y descarta la respuesta tardía", async () => {
+    vi.useFakeTimers();
+    try {
+      const controlador = new AbortController();
+      let resolver: ((valor: string) => void) | undefined;
+      const promesa = new Promise<string>((resolve) => {
+        resolver = resolve;
+      });
+      const carrera = conTimeoutConsultaPOS(promesa, 20, controlador.signal);
+
+      expect(vi.getTimerCount()).toBe(1);
+      controlador.abort();
+      await expect(carrera).resolves.toEqual({ tipo: "cancelada" });
+      expect(vi.getTimerCount()).toBe(0);
+
+      if (!resolver) throw new Error("la promesa de prueba no quedó inicializada");
+      resolver("tarde");
+      await vi.advanceTimersByTimeAsync(50);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
