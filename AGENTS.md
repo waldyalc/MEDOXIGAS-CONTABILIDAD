@@ -79,6 +79,7 @@ Si llegaste por un brief de `delegate_task`:
   - `biome` — convertir cada corrección de Waldy en un candado automático.
   - `pedir-ayuda` — parar y preguntar tras 2 intentos fallidos en vez de inventar atajos.
 - **Skills propias del proyecto** (`.agents/skills/`, enlazadas en `.opencode/skills` y `.claude/skills`):
+  - `clonar-diseno-pdf` — replicar PDFs de referencia con HTML/CSS + Playwright y verificación visual (`pdf-to-img`).
   - `diseno-ui` — shadcn (`InputGroup`, `Select`, `DatePicker`), color global Medoxigas y copia exacta de Alegra.
   - `motor-contable` — doble partida, cuentas por defecto e invariantes.
   - `supabase-migraciones` — migraciones aditivas, timestamp UTC real, RLS y pgTAP.

@@ -124,6 +124,18 @@
   },
   "overrides": [
     {
+      "includes": [".agents/skills/**/scripts/**"],
+      "assist": { "enabled": false },
+      "formatter": { "enabled": false },
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noConsole": "off"
+          }
+        }
+      }
+    },
+    {
       "includes": ["src/scripts/**"],
       "linter": {
         "rules": {
